@@ -1,13 +1,34 @@
 use clap::Parser;
 use mcp_trailbase_core::config::Config;
 
+/// Valide que le mode est l'une des valeurs autorisées (message formaté par clap).
+fn parse_mode(s: &str) -> Result<String, String> {
+    match s {
+        "read-only" | "builder" | "admin" => Ok(s.to_string()),
+        _ => Err(format!(
+            "invalid mode '{s}': expected one of read-only, builder, admin"
+        )),
+    }
+}
+
+/// Valide que le transport est "stdio" (seul supporté en v1).
+fn parse_transport(s: &str) -> Result<String, String> {
+    if s == "stdio" {
+        Ok(s.to_string())
+    } else {
+        Err(format!(
+            "invalid transport '{s}': only 'stdio' is supported in v1"
+        ))
+    }
+}
+
 /// mcp-trailbase — MCP server for TrailBase
 #[derive(Parser, Debug)]
 #[command(name = "mcp-trailbase")]
 #[command(version, about = "MCP server for TrailBase BaaS", long_about = None)]
 struct CliArgs {
     /// Access mode: read-only, builder, or admin
-    #[arg(long, value_name = "MODE")]
+    #[arg(long, value_name = "MODE", value_parser = parse_mode)]
     mode: Option<String>,
 
     /// TrailBase instance URL (e.g., http://localhost:4000)
@@ -15,15 +36,16 @@ struct CliArgs {
     url: Option<String>,
 
     /// MCP transport (stdio for v1)
-    #[arg(long, value_name = "TRANSPORT")]
+    #[arg(long, value_name = "TRANSPORT", value_parser = parse_transport)]
     transport: Option<String>,
 
     /// Path to TOML config file
     #[arg(long, value_name = "PATH")]
     config: Option<String>,
 
-    /// TrailBase account password (prefer MCP_TRAILBASE_PASSWORD env var)
-    #[arg(long, value_name = "PASSWORD", env = "MCP_TRAILBASE_PASSWORD")]
+    /// TrailBase account password.
+    /// Can also be provided via MCP_TRAILBASE_PASSWORD environment variable.
+    #[arg(long, value_name = "PASSWORD")]
     password: Option<String>,
 }
 
@@ -57,7 +79,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         config.transport = Some(transport);
     }
     if let Some(password) = args.password {
-        config.password = Some(password);
+        if !password.is_empty() {
+            config.password = Some(password);
+        }
     }
 
     // 5. Validate final config
@@ -67,6 +91,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // 6. Display resolved config and exit
+    // On masque le mot de passe dans la sortie pour éviter les fuites de secrets
+    config.password = None;
     println!("{}", serde_json::to_string_pretty(&config)?);
     Ok(())
 }

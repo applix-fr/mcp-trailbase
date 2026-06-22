@@ -20,46 +20,59 @@
 # ─── Required fields (must be provided via CLI, env, or TOML) ───
 
 # Access mode: "read-only", "builder", or "admin"
+# Env: MCP_TRAILBASE_MODE
 mode = "read-only"
 
 # TrailBase instance URL
 # Local dev: http://localhost:4000  or  http://127.0.0.1:4000
 # Production: https://your-instance.trailbase.app
+# Env: MCP_TRAILBASE_URL
 url = "http://localhost:4000"
 
 # MCP transport protocol ("stdio" for v1)
+# Env: MCP_TRAILBASE_TRANSPORT
 transport = "stdio"
 
 # ─── Operational fields (optional — defaults shown in comments) ───
 
 # Schema cache TTL in seconds  (default: 60)
+# Env: MCP_TRAILBASE_SCHEMA_CACHE_TTL
 # schema_cache_ttl_secs = 60
 
 # Maximum record creates per session  (default: 100)
+# Env: MCP_TRAILBASE_BUDGET_CREATES
 # budget_creates_per_session = 100
 
 # Maximum endpoint calls per session  (default: 50)
+# Env: MCP_TRAILBASE_BUDGET_ENDPOINT_CALLS
 # budget_endpoint_calls_per_session = 50
 
 # Confirmation timeout in seconds (30-300)  (default: 60)
+# Env: MCP_TRAILBASE_CONFIRMATION_TIMEOUT
 # confirmation_timeout_secs = 60
 
 # Maximum pending confirmations  (default: 10)
+# Env: MCP_TRAILBASE_MAX_PENDING_CONFIRMATIONS
 # max_pending_confirmations = 10
 
 # Retry attempts on network error  (default: 3)
+# Env: MCP_TRAILBASE_RETRY_ATTEMPTS
 # retry_attempts = 3
 
 # Exponential backoff base in ms  (default: 1000)
+# Env: MCP_TRAILBASE_RETRY_BACKOFF_BASE
 # retry_backoff_base_ms = 1000
 
 # HTTP request timeout in seconds  (default: 30)
+# Env: MCP_TRAILBASE_HTTP_TIMEOUT
 # http_timeout_secs = 30
 
 # Maximum record payload size in bytes  (default: 262144 = 256KB)
+# Env: MCP_TRAILBASE_PAYLOAD_LIMIT
 # payload_limit_bytes = 262144
 
 # Columns to redact in read-only mode (glob patterns, comma-separated)
+# Env: MCP_TRAILBASE_REDACT_COLUMNS
 # redact_columns = ["email", "ssn", "phone"]
 
 # ─── Credentials — NOT ALLOWED in TOML ───

@@ -4,7 +4,7 @@ baseline_commit: 176a962fe14775f7f16b12b3a68e395f9166e1be
 
 # Story 1.2: Configuration et CLI du serveur
 
-Status: review
+Status: done
 
 ## Story
 
@@ -65,6 +65,23 @@ so that **je puisse lancer le serveur MCP avec des réglages adaptés à mon env
   - [x] Test d'intégration CLI : `cargo run -- --mode invalid` → exit non-0
   - [x] Vérifier `cargo clippy --workspace -- -D warnings` passe
   - [x] Vérifier `cargo test --workspace` passe
+
+### Review Findings
+
+#### Patch
+- [x] [Review][Patch] Tests d'intégration CLI automatisés manquants (AC #8, #10) [`crates/mcp-trailbase-cli/tests/cli.rs`] — ✅ DÉJÀ implémentés — 7 tests d'intégration couvrant smoke test, mode invalide, transport invalide, URL non-locale, JSON valide, et fuite de password
+- [x] [Review][Patch] Documenter les noms des variables d'environnement dans `config.example.toml` [`config.example.toml`] — ✅ Ajouté : chaque champ a maintenant son nom d'env var `MCP_TRAILBASE_*` en commentaire
+
+#### Defer (pré-existants ou hors scope)
+- [x] [Review][Defer] Champs sensibles incomplets api_key/oauth_token [`config.rs`] — Ces champs n'existent pas encore dans Config ; seront protégés à l'ajout
+- [x] [Review][Defer] Env vars vides ignorées silencieusement [`config.rs`] — Comportement intentionnel ; un warning pourrait être ajouté
+- [x] [Review][Defer] Magic number payload_limit_bytes [`config.rs`] — Style ; pourrait être extrait en constante nommée
+- [x] [Review][Defer] RecordId sans validation de format [`domain.rs`] — Pré-existant Story 1.1
+- [x] [Review][Defer] Intention chars().count() mémoire [`domain.rs`] — Pré-existant Story 1.1
+- [x] [Review][Defer] BackendError::Network source perdu [`error.rs`] — Pré-existant Story 1.1
+- [x] [Review][Defer] Noms env vars incohérents [`config.rs`] — Convention de nommage, pas bloquant
+- [x] [Review][Defer] Bornes budgétaires non validées [`config.rs`] — Pas dans la spec actuelle
+- [x] [Review][Defer] Tests multi-octets Intention manquants [`domain.rs`] — Pré-existant Story 1.1
 
 ## Dev Notes
 

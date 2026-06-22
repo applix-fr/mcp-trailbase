@@ -11,7 +11,7 @@ pub use domain::{
 };
 pub use error::{BackendError, McpError, PolicyError};
 pub mod permissions; // TODO: implemented in Story 2.1 (ReadOnlyPolicy) / 3.1 (BuilderPolicy, AdminPolicy)
-pub mod backend; // TODO: implemented in Story 1.3 (TrailBaseClient + error translation)
+pub mod backend;
 pub mod auth; // TODO: implemented in Story 1.6 (login, refresh_session, logout)
 pub mod schema; // TODO: implemented in Story 2.2 (schema TTL cache + introspection repository)
 pub mod records; // TODO: implemented in Story 2.6 (get_record, list_records)

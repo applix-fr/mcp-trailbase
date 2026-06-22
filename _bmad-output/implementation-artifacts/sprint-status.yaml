@@ -45,8 +45,8 @@ development_status:
   # Epic 1: Fondation du Serveur et Authentification
   epic-1: in-progress
   1-1-scaffold-workspace-cargo-types-domaine-et-hierarchie-derreurs: done
-  1-2-configuration-et-cli-du-serveur: review
-  1-3-client-http-trailbase-et-traduction-derreurs-backend: backlog
+  1-2-configuration-et-cli-du-serveur: done
+  1-3-client-http-trailbase-et-traduction-derreurs-backend: in-progress
   1-4-repository-traits-et-frontieres-applicatives: backlog
   1-5-appcontext-et-sessioncontext: backlog
   1-6-authentification-et-gestion-de-session: backlog
