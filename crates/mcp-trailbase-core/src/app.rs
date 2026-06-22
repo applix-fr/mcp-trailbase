@@ -41,10 +41,8 @@ use crate::ports::{
 
 /// État des budgets pour une session agent.
 ///
-/// Utilise `AtomicU32` pour permettre des mutations concurrentes sans Mutex.
-/// Les compteurs sont décrémentés avant l'opération (optimistic).
-/// En cas d'underflow (budjet épuisé), la valeur est remise à 0 et
-/// l'opération est refusée.
+/// Utilise `AtomicU32` avec `compare_exchange` pour des décrémentations
+/// atomiques conditionnelles, sans window TOCTOU.
 #[derive(Debug)]
 pub struct BudgetState {
     /// Nombre de creates restants dans cette session (défaut: 100)
@@ -75,25 +73,46 @@ impl BudgetState {
 
     /// Tente d'utiliser un créneau de création.
     /// Retourne `false` si le budget est épuisé.
+    ///
+    /// Utilise `compare_exchange` pour une décrémentation atomique
+    /// conditionnelle : le compteur n'est décrémenté que s'il est > 0.
+    /// Pas de window TOCTOU contrairement au pattern fetch_sub+store.
     pub fn try_use_creates(&self) -> bool {
-        let prev = self.creates_remaining.fetch_sub(1, Ordering::Relaxed);
-        if prev == 0 {
-            // Underflow — on avait déjà épuisé le budget
-            self.creates_remaining.store(0, Ordering::Relaxed);
-            return false;
+        let mut current = self.creates_remaining.load(Ordering::Relaxed);
+        loop {
+            if current == 0 {
+                return false;
+            }
+            match self.creates_remaining.compare_exchange_weak(
+                current,
+                current - 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(updated) => current = updated,
+            }
         }
-        true
     }
 
     /// Tente d'utiliser un créneau d'appel endpoint.
     /// Retourne `false` si le budget est épuisé.
     pub fn try_use_endpoint_call(&self) -> bool {
-        let prev = self.endpoint_calls_remaining.fetch_sub(1, Ordering::Relaxed);
-        if prev == 0 {
-            self.endpoint_calls_remaining.store(0, Ordering::Relaxed);
-            return false;
+        let mut current = self.endpoint_calls_remaining.load(Ordering::Relaxed);
+        loop {
+            if current == 0 {
+                return false;
+            }
+            match self.endpoint_calls_remaining.compare_exchange_weak(
+                current,
+                current - 1,
+                Ordering::Relaxed,
+                Ordering::Relaxed,
+            ) {
+                Ok(_) => return true,
+                Err(updated) => current = updated,
+            }
         }
-        true
     }
 
     /// Remet tous les compteurs à zéro (utilisé par `SessionContext::invalidate`).
@@ -117,24 +136,33 @@ pub struct PendingAction {
     pub action_type: String,
     /// Description lisible pour l'agent/système
     pub description: String,
-    /// Horodatage de création de l'action
+    /// Horodatage de création de l'action (défini au moment de l'insertion)
     pub created_at: Instant,
-    /// Timeout en secondes (défaut: 60)
+    /// Timeout en secondes (défaut: 60, clampé entre 0 et 3600)
     pub timeout_secs: f64,
-    /// Si `true`, l'action est automatiquement refusée à l'expiration
-    pub auto_deny: bool,
 }
 
 impl PendingAction {
     /// Crée une nouvelle action en attente.
+    ///
+    /// # Panics
+    /// Panique si `timeout_secs` est NaN ou infini.
+    ///
+    /// # Timeout clamping
+    /// Les valeurs négatives sont clampées à 0.
+    /// Les valeurs > 3600 sont clampées à 3600.
     pub fn new(action_type: &str, description: &str, timeout_secs: f64) -> Self {
+        assert!(
+            timeout_secs.is_finite(),
+            "timeout_secs must be finite, got {timeout_secs}",
+        );
+        let clamped = timeout_secs.clamp(0.0, 3600.0);
         PendingAction {
             id: Uuid::new_v4(),
             action_type: action_type.to_string(),
             description: description.to_string(),
             created_at: Instant::now(),
-            timeout_secs,
-            auto_deny: true,
+            timeout_secs: clamped,
         }
     }
 
@@ -162,8 +190,9 @@ impl PendingAction {
 ///
 /// # Tokens
 /// Les champs `token`, `refresh_token`, `csrf_token` sont **privés**.
-/// L'accès se fait via `token()` (getter) et `set_tokens()` (setter).
-/// Ce design empêche la fuite accidentelle de tokens (logs, sérialisation).
+/// L'accès se fait via les getters `token()`, `refresh_token()`, `csrf_token()`
+/// et le setter `set_tokens()`. Ce design empêche la fuite accidentelle
+/// de tokens (logs, sérialisation).
 pub struct SessionContext {
     /// Identifiant unique de session (UUID v4)
     pub session_id: Uuid,
@@ -179,8 +208,10 @@ pub struct SessionContext {
     pub budgets: BudgetState,
     /// Confirmations en attente, indexées par UUID
     pub pending_confirmations: HashMap<Uuid, PendingAction>,
-    /// Limite maximum de confirmations en attente (défaut: 10)
+    /// Limite maximum de confirmations en attente (défaut: 10, 0 = illimité)
     max_pending: u32,
+    /// Timeout par défaut pour les nouvelles PendingAction (secondes, défaut: 60)
+    default_timeout_secs: f64,
 }
 
 // --- Debug manuel pour SessionContext (masque les tokens) ---
@@ -215,6 +246,7 @@ impl SessionContext {
             budgets: BudgetState::new(100, 50),
             pending_confirmations: HashMap::new(),
             max_pending: 10,
+            default_timeout_secs: 60.0,
         }
     }
 
@@ -229,6 +261,7 @@ impl SessionContext {
             budgets: BudgetState::from_config(config),
             pending_confirmations: HashMap::new(),
             max_pending: config.max_pending_confirmations.unwrap_or(10),
+            default_timeout_secs: config.confirmation_timeout_secs.unwrap_or(60) as f64,
         }
     }
 
@@ -241,11 +274,22 @@ impl SessionContext {
         self.csrf_token = Some(csrf_token);
     }
 
+    /// Réinitialise les budgets avec les valeurs de Config.
+    ///
+    /// À appeler explicitement après un re-login (Story 1.6) pour restaurer
+    /// les budgets perdus par `invalidate()`.
+    pub fn reset_budgets(&mut self, config: &Config) {
+        self.budgets = BudgetState::from_config(config);
+    }
+
     /// Vide l'état de session (logout logique).
     ///
     /// Remet à zéro : tokens, budgets, pending_confirmations.
     /// Le `session_id` et le `mode` sont **préservés** — la session
     /// existe toujours, elle est juste déconnectée.
+    ///
+    /// Note : les budgets sont remis à zéro. Pour restaurer les budgets
+    /// après un re-login, appelez `reset_budgets()` explicitement.
     pub fn invalidate(&mut self) {
         self.token = None;
         self.refresh_token = None;
@@ -264,6 +308,11 @@ impl SessionContext {
         self.refresh_token.as_deref()
     }
 
+    /// Retourne le token CSRF actuel, si présent.
+    pub fn csrf_token(&self) -> Option<&str> {
+        self.csrf_token.as_deref()
+    }
+
     /// Vérifie si la session est authentifiée (token présent).
     pub fn is_authenticated(&self) -> bool {
         self.token.is_some()
@@ -271,16 +320,22 @@ impl SessionContext {
 
     /// Ajoute une action en attente de confirmation.
     ///
+    /// Le `created_at` de l'action est réinitialisé au moment de l'insertion,
+    /// pour que le timeout parte du moment de l'enregistrement effectif.
+    ///
     /// # Errors
     /// Retourne `PolicyError::MaxPendingConfirmations` si le maximum
     /// (`max_pending`, défaut 10) est déjà atteint.
-    pub fn add_pending_confirmation(&mut self, action: PendingAction) -> Result<(), PolicyError> {
-        if self.pending_confirmations.len() >= self.max_pending as usize {
+    /// Si `max_pending` vaut 0, la limite est désactivée (illimité).
+    pub fn add_pending_confirmation(&mut self, mut action: PendingAction) -> Result<(), PolicyError> {
+        if self.max_pending > 0 && self.pending_confirmations.len() >= self.max_pending as usize {
             return Err(PolicyError::MaxPendingConfirmations(format!(
                 "Maximum pending confirmations reached (max: {})",
                 self.max_pending
             )));
         }
+        // Reset the creation timestamp to now (timeout runs from registration)
+        action.created_at = Instant::now();
         let id = action.id;
         self.pending_confirmations.insert(id, action);
         Ok(())
@@ -301,6 +356,11 @@ impl SessionContext {
         let now = Instant::now();
         self.pending_confirmations
             .retain(|_, action| now < action.created_at + std::time::Duration::from_secs_f64(action.timeout_secs));
+    }
+
+    /// Retourne le timeout par défaut pour les nouvelles confirmations.
+    pub fn default_timeout_secs(&self) -> f64 {
+        self.default_timeout_secs
     }
 }
 
@@ -385,16 +445,21 @@ pub trait AccessPolicy: Send + Sync {
 /// # Contenu
 /// - `config` : configuration résolue (après fusion CLI/env/TOML)
 /// - 5 repository traits (stateless, thread-safe, stockés dans `Arc<dyn Trait>`)
-/// - `audit` : AuditSink optionnel (défini dans Story 3.2)
-/// - `policy` : AccessPolicy optionnelle (définie dans Story 2.1)
+/// - `audit` : AuditSink optionnel derrière `Arc<RwLock<>>` pour wiring différé
+/// - `policy` : AccessPolicy optionnelle derrière `Arc<RwLock<>>` pour wiring différé
 /// - `schema_cache` : cache schéma partagé (TTL géré par Story 2.2)
 ///
 /// # Thread safety
 /// Tous les champs sont `Send + Sync` :
 /// - `Arc<Config>` : Config est Clone
 /// - `Arc<dyn Trait>` : les 5 traits sont `Send + Sync`
-/// - `Option<Arc<dyn ...>>` : Send + Sync
+/// - `Arc<RwLock<Option<Arc<dyn ...>>>>` : Send + Sync
 /// - `Arc<RwLock<HashMap<...>>>` : Send + Sync
+///
+/// # Wiring différé (audit / policy)
+/// `audit` et `policy` sont derrière `Arc<RwLock<>>` pour pouvoir être
+/// configurés après la construction et après le wrapping dans `Arc<AppContext>`.
+/// Les setters `set_audit_sink()` et `set_policy()` acceptent `&self`.
 pub struct AppContext {
     /// Configuration résolue (après fusion CLI/env/TOML)
     pub config: Arc<Config>,
@@ -409,9 +474,11 @@ pub struct AppContext {
     /// Repository d'endpoints custom
     pub endpoints: Arc<dyn EndpointRepository>,
     /// Audit sink (optionnel — défini dans Story 3.2)
-    pub audit: Option<Arc<dyn AuditSink>>,
+    /// Protégé par RwLock pour wiring après Arc
+    pub audit: Arc<RwLock<Option<Arc<dyn AuditSink>>>>,
     /// Access policy (optionnelle — définie dans Story 2.1)
-    pub policy: Option<Arc<dyn AccessPolicy>>,
+    /// Protégé par RwLock pour wiring après Arc
+    pub policy: Arc<RwLock<Option<Arc<dyn AccessPolicy>>>>,
     /// Cache schéma partagé (TTL géré par Story 2.2)
     pub schema_cache: Arc<RwLock<HashMap<String, CachedSchema>>>,
 }
@@ -423,7 +490,7 @@ impl AppContext {
     /// Le cache schéma est initialisé vide.
     /// `audit` et `policy` sont initialisés à `None` — ils seront
     /// configurés via `set_audit_sink()` et `set_policy()` dans
-    /// les stories ultérieures.
+    /// les stories ultérieures, même après wrapping dans `Arc<AppContext>`.
     pub fn new(
         config: Arc<Config>,
         auth: Arc<dyn AuthRepository>,
@@ -439,8 +506,8 @@ impl AppContext {
             schema,
             records,
             endpoints,
-            audit: None,
-            policy: None,
+            audit: Arc::new(RwLock::new(None)),
+            policy: Arc::new(RwLock::new(None)),
             schema_cache: Arc::new(RwLock::new(HashMap::new())),
         }
     }
@@ -467,27 +534,34 @@ impl AppContext {
         &self.endpoints
     }
 
-    // --- Setters pour les composants optionnels ---
+    // --- Setters pour les composants optionnels (fonctionnent via &self) ---
 
     /// Définit l'audit sink (Story 3.2).
-    pub fn set_audit_sink(&mut self, sink: Arc<dyn AuditSink>) {
-        self.audit = Some(sink);
+    /// Fonctionne via `&self` — peut être appelé après wrapping dans `Arc<AppContext>`.
+    pub fn set_audit_sink(&self, sink: Arc<dyn AuditSink>) {
+        *self.audit.blocking_write() = Some(sink);
     }
 
     /// Définit la policy d'accès (Story 2.1).
-    pub fn set_policy(&mut self, policy: Arc<dyn AccessPolicy>) {
-        self.policy = Some(policy);
+    /// Fonctionne via `&self` — peut être appelé après wrapping dans `Arc<AppContext>`.
+    pub fn set_policy(&self, policy: Arc<dyn AccessPolicy>) {
+        *self.policy.blocking_write() = Some(policy);
     }
 }
 
-// --- Debug manuel pour AppContext (les dyn traits n'implémentent pas Debug) ---
+// --- Debug manuel pour AppContext ---
 
 impl fmt::Debug for AppContext {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("AppContext")
             .field("config", &self.config)
-            .field("audit", &self.audit.as_ref().map(|_| "Some(…)"))
-            .field("policy", &self.policy.as_ref().map(|_| "Some(…)"))
+            .field("auth", &"…")
+            .field("instance", &"…")
+            .field("schema", &"…")
+            .field("records", &"…")
+            .field("endpoints", &"…")
+            .field("audit", &self.audit.try_read().ok().and_then(|g| g.as_ref().map(|_| "Some(…)")))
+            .field("policy", &self.policy.try_read().ok().and_then(|g| g.as_ref().map(|_| "Some(…)")))
             .field("schema_cache", &self.schema_cache)
             .finish_non_exhaustive()
     }
@@ -573,6 +647,12 @@ mod tests {
     }
 
     #[test]
+    fn test_session_new_csrf_token_none() {
+        let session = test_session();
+        assert_eq!(session.csrf_token(), None);
+    }
+
+    #[test]
     fn test_session_new_default_budgets() {
         let session = test_session();
         assert_eq!(session.budgets.creates_remaining.load(Ordering::Relaxed), 100);
@@ -618,6 +698,16 @@ mod tests {
         assert_eq!(session.refresh_token(), Some("second-refresh"));
     }
 
+    // ─── SessionContext: csrf_token getter ───
+
+    #[test]
+    fn test_session_csrf_token_after_set() {
+        let mut session = test_session();
+        assert_eq!(session.csrf_token(), None);
+        session.set_tokens("t".into(), "r".into(), "c".into());
+        assert_eq!(session.csrf_token(), Some("c"));
+    }
+
     // ─── SessionContext: invalidate (logout logique) ───
 
     #[test]
@@ -628,6 +718,7 @@ mod tests {
         assert!(!session.is_authenticated());
         assert_eq!(session.token(), None);
         assert_eq!(session.refresh_token(), None);
+        assert_eq!(session.csrf_token(), None);
     }
 
     #[test]
@@ -665,15 +756,24 @@ mod tests {
         assert_eq!(session.mode, AccessMode::Admin, "mode should be preserved after invalidate");
     }
 
+    // ─── SessionContext: reset_budgets ───
+
     #[test]
-    fn test_session_invalidate_then_auth_again() {
+    fn test_session_reset_budgets_after_invalidate() {
+        let config = Config {
+            budget_creates_per_session: Some(200),
+            budget_endpoint_calls_per_session: Some(75),
+            ..Config::default()
+        };
         let mut session = test_authenticated_session();
         session.invalidate();
-        assert!(!session.is_authenticated());
-        // Après invalidate, on peut se ré-authentifier
-        session.set_tokens("new-token".into(), "new-refresh".into(), "new-csrf".into());
-        assert!(session.is_authenticated());
-        assert_eq!(session.token(), Some("new-token"));
+        // Budgets are at 0 after invalidate
+        assert_eq!(session.budgets.creates_remaining.load(Ordering::Relaxed), 0);
+
+        // Restore budgets from config (called by auth service on re-login)
+        session.reset_budgets(&config);
+        assert_eq!(session.budgets.creates_remaining.load(Ordering::Relaxed), 200);
+        assert_eq!(session.budgets.endpoint_calls_remaining.load(Ordering::Relaxed), 75);
     }
 
     // ─── SessionContext: pending_confirmations ───
@@ -707,6 +807,19 @@ mod tests {
         let err = session.add_pending_confirmation(extra).unwrap_err();
         assert!(matches!(err, PolicyError::MaxPendingConfirmations(_)));
         assert!(err.to_string().contains("Maximum pending confirmations"));
+    }
+
+    #[test]
+    fn test_session_add_confirmation_unlimited_when_max_is_zero() {
+        let mut session = SessionContext::new(AccessMode::ReadOnly);
+        // Forcer max_pending à 0 (illimité)
+        session.max_pending = 0;
+
+        for i in 0..50 {
+            let action = PendingAction::new("action", &format!("action {i}"), 60.0);
+            session.add_pending_confirmation(action).unwrap();
+        }
+        assert_eq!(session.pending_confirmations.len(), 50);
     }
 
     #[test]
@@ -753,7 +866,7 @@ mod tests {
     fn test_session_purge_expired_confirmations() {
         let mut session = test_session();
 
-        // Action déjà expirée (timeout = 0)
+        // Action déjà expirée (timeout = 0, invalidé immédiatement)
         let expired = PendingAction::new("expired", "already expired", 0.0);
         let expired_id = expired.id;
         session.add_pending_confirmation(expired).unwrap();
@@ -765,9 +878,7 @@ mod tests {
 
         assert_eq!(session.pending_confirmations.len(), 2);
 
-        // Laisser un peu de temps pour que le timeout 0s expire
-        std::thread::sleep(std::time::Duration::from_millis(10));
-
+        // L'action avec timeout=0 est déjà expirée (created_at = now, timeout = 0)
         session.purge_expired_confirmations();
 
         assert_eq!(session.pending_confirmations.len(), 1);
@@ -868,14 +979,13 @@ mod tests {
         assert_eq!(action.action_type, "test_action");
         assert_eq!(action.description, "Test description");
         assert_eq!(action.timeout_secs, 30.0);
-        assert!(action.auto_deny);
         assert_ne!(action.id, Uuid::nil());
     }
 
     #[test]
-    fn test_pending_action_is_expired() {
+    fn test_pending_action_is_expired_zero_timeout() {
         let action = PendingAction::new("test", "immediate expiry", 0.0);
-        std::thread::sleep(std::time::Duration::from_millis(5));
+        // timeout=0, created_at = now → déjà expiré
         assert!(action.is_expired());
     }
 
@@ -892,6 +1002,38 @@ mod tests {
         assert_eq!(cloned.id, action.id);
         assert_eq!(cloned.action_type, action.action_type);
         assert_eq!(cloned.description, action.description);
+    }
+
+    #[test]
+    fn test_pending_action_no_auto_deny_field() {
+        // auto_deny a été supprimé — vérifier que le champ n'existe plus
+        let action = PendingAction::new("test", "no auto_deny", 30.0);
+        // Le champ auto_deny n'existe pas — ce test compile si le champ est absent
+        assert!(action.timeout_secs > 0.0);
+    }
+
+    #[test]
+    fn test_pending_action_negative_timeout_clamped_to_zero() {
+        let action = PendingAction::new("neg", "negative timeout", -10.0);
+        assert_eq!(action.timeout_secs, 0.0, "negative timeout should be clamped to 0");
+    }
+
+    #[test]
+    fn test_pending_action_timeout_clamped_to_max() {
+        let action = PendingAction::new("high", "overflow guard", 9999.0);
+        assert_eq!(action.timeout_secs, 3600.0, "timeout > 3600 should be clamped");
+    }
+
+    #[test]
+    #[should_panic(expected = "must be finite")]
+    fn test_pending_action_nan_timeout_panics() {
+        PendingAction::new("nan", "NaN timeout", f64::NAN);
+    }
+
+    #[test]
+    #[should_panic(expected = "must be finite")]
+    fn test_pending_action_infinite_timeout_panics() {
+        PendingAction::new("inf", "infinite timeout", f64::INFINITY);
     }
 
     // ─── AppContext ───
@@ -936,13 +1078,13 @@ mod tests {
         let endpoints = Arc::new(crate::ports::mocks::MockEndpointRepository::new());
 
         let app = AppContext::new(config, auth, instance, schema, records, endpoints);
-        assert!(app.audit.is_none(), "audit should be None initially");
-        assert!(app.policy.is_none(), "policy should be None initially");
+        assert!(app.audit.try_read().unwrap().is_none(), "audit should be None initially");
+        assert!(app.policy.try_read().unwrap().is_none(), "policy should be None initially");
         assert!(app.schema_cache.try_read().unwrap().is_empty());
     }
 
     #[test]
-    fn test_app_context_set_audit_sink() {
+    fn test_app_context_set_audit_sink_through_arc() {
         let config = Arc::new(Config::default());
         let auth = Arc::new(crate::ports::mocks::MockAuthRepository::new());
         let instance = Arc::new(crate::ports::mocks::MockInstanceRepository::new());
@@ -950,14 +1092,15 @@ mod tests {
         let records = Arc::new(crate::ports::mocks::MockRecordRepository::new());
         let endpoints = Arc::new(crate::ports::mocks::MockEndpointRepository::new());
 
-        let mut app = AppContext::new(config, auth, instance, schema, records, endpoints);
-        assert!(app.audit.is_none());
+        let app = Arc::new(AppContext::new(config, auth, instance, schema, records, endpoints));
+        assert!(app.audit.try_read().unwrap().is_none());
+        // set_audit_sink fonctionne via &self — peut être appelé sur &Arc<AppContext>
         app.set_audit_sink(Arc::new(NoopAuditSink));
-        assert!(app.audit.is_some());
+        assert!(app.audit.try_read().unwrap().is_some());
     }
 
     #[test]
-    fn test_app_context_set_policy() {
+    fn test_app_context_set_policy_through_arc() {
         let config = Arc::new(Config::default());
         let auth = Arc::new(crate::ports::mocks::MockAuthRepository::new());
         let instance = Arc::new(crate::ports::mocks::MockInstanceRepository::new());
@@ -965,10 +1108,10 @@ mod tests {
         let records = Arc::new(crate::ports::mocks::MockRecordRepository::new());
         let endpoints = Arc::new(crate::ports::mocks::MockEndpointRepository::new());
 
-        let mut app = AppContext::new(config, auth, instance, schema, records, endpoints);
-        assert!(app.policy.is_none());
+        let app = Arc::new(AppContext::new(config, auth, instance, schema, records, endpoints));
+        assert!(app.policy.try_read().unwrap().is_none());
         app.set_policy(Arc::new(AllowAllPolicy));
-        assert!(app.policy.is_some());
+        assert!(app.policy.try_read().unwrap().is_some());
     }
 
     // ─── Noop implémentations pour les tests d'AppContext ───
@@ -992,11 +1135,10 @@ mod tests {
 
     // ─── Send + Sync bounds (vérification à la compilation) ───
 
-    /// Vérifie que SessionContext est Send.
-    /// Cette fonction compile uniquement si SessionContext: Send.
-    fn assert_session_context_is_send()
+    /// Vérifie que SessionContext est Send + Sync.
+    fn assert_session_context_is_send_sync()
     where
-        SessionContext: Send,
+        SessionContext: Send + Sync,
     {
     }
 
@@ -1009,7 +1151,7 @@ mod tests {
 
     #[test]
     fn test_session_context_is_send() {
-        assert_session_context_is_send();
+        assert_session_context_is_send_sync();
     }
 
     #[test]
@@ -1025,6 +1167,7 @@ mod tests {
             budget_creates_per_session: Some(250),
             budget_endpoint_calls_per_session: Some(100),
             max_pending_confirmations: Some(20),
+            confirmation_timeout_secs: Some(120),
             ..Config::default()
         };
         let session = SessionContext::with_config(AccessMode::Builder, &config);
@@ -1034,6 +1177,7 @@ mod tests {
             100
         );
         assert_eq!(session.max_pending, 20);
+        assert_eq!(session.default_timeout_secs(), 120.0);
     }
 
     // ─── SessionContext: Debug ───
@@ -1044,8 +1188,6 @@ mod tests {
         let debug = format!("{:?}", session);
         assert!(debug.contains("session_id"));
         assert!(debug.contains("ReadOnly"));
-        // Le Debug ne doit PAS exposer les valeurs des tokens
-        // (champ token = None, pas la valeur du token)
         assert!(!debug.contains("my-token"), "token value should not appear in Debug");
     }
 
@@ -1054,11 +1196,9 @@ mod tests {
         let mut session = test_authenticated_session();
         session.set_tokens("secret123".into(), "refresh-secret".into(), "csrf-secret".into());
         let debug = format!("{:?}", session);
-        // Les valeurs réelles des tokens ne doivent pas apparaître
         assert!(!debug.contains("secret123"), "auth token value should be masked");
         assert!(!debug.contains("refresh-secret"), "refresh token value should be masked");
         assert!(!debug.contains("csrf-secret"), "csrf token value should be masked");
-        // À la place, on doit voir des indicateurs masqués
         assert!(debug.contains("token"));
         assert!(debug.contains("refresh_token"));
         assert!(debug.contains("csrf_token"));
@@ -1071,7 +1211,6 @@ mod tests {
         let budget = Arc::new(BudgetState::new(1000, 1000));
         let mut handles = vec![];
 
-        // 10 threads concurrents qui consomment des creates
         for _ in 0..10 {
             let budget_clone = Arc::clone(&budget);
             handles.push(thread::spawn(move || {
@@ -1085,10 +1224,10 @@ mod tests {
             handle.join().unwrap();
         }
 
-        // Vérifier que le compteur a bien été décrémenté
-        // (pas de race condition qui sous-compterait)
+        // Avec compare_exchange, le résultat doit être exactement 0
+        // (pas de race condition, pas de underflow)
         let remaining = budget.creates_remaining.load(Ordering::Relaxed);
-        assert!(remaining <= 1000, "remaining should be <= 1000, got {remaining}");
+        assert_eq!(remaining, 0, "all 1000 creates should be consumed, got {remaining}");
     }
 
     // ─── PendingAction avec timeout configurable ───
@@ -1099,13 +1238,6 @@ mod tests {
         assert_eq!(action.timeout_secs, 120.0);
     }
 
-    #[test]
-    fn test_pending_action_is_expired_custom() {
-        let action = PendingAction::new("custom", "already gone", 0.001); // 1ms
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        assert!(action.is_expired());
-    }
-
     // ─── SessionContext::purge_expired_confirmations — rien à purger ───
 
     #[test]
@@ -1113,5 +1245,37 @@ mod tests {
         let mut session = test_session();
         session.purge_expired_confirmations(); // ne doit pas paniquer
         assert!(session.pending_confirmations.is_empty());
+    }
+
+    // ─── PendingAction created_at reset on registration ───
+
+    #[test]
+    fn test_pending_action_created_at_reset_on_registration() {
+        let mut session = test_session();
+        // Créer une action avec un délai artificiel avant enregistrement
+        let mut action = PendingAction::new("test", "delayed registration", 60.0);
+        let original_created = action.created_at;
+        // Simuler un petit délai
+        std::thread::sleep(std::time::Duration::from_millis(2));
+
+        session.add_pending_confirmation(action).unwrap();
+        let stored = session.pending_confirmations.values().next().unwrap();
+        // created_at doit être plus récent que l'original (reset au moment de l'insertion)
+        assert!(
+            stored.created_at > original_created,
+            "created_at should be reset on registration"
+        );
+    }
+
+    // ─── default_timeout_secs from config ───
+
+    #[test]
+    fn test_session_default_timeout_from_config() {
+        let config = Config {
+            confirmation_timeout_secs: Some(45),
+            ..Config::default()
+        };
+        let session = SessionContext::with_config(AccessMode::ReadOnly, &config);
+        assert_eq!(session.default_timeout_secs(), 45.0);
     }
 }

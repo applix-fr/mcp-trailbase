@@ -753,22 +753,72 @@ Fichiers modifiés :
 - Story 1.5 implémentée — AppContext + SessionContext + BudgetState + PendingAction
 - SessionContext est le seul propriétaire des tokens — TrailBaseClient stateless confirmé
 - Debug manuel pour SessionContext masque les tokens (****)
-- BudgetState utilise AtomicU32 pour compteurs thread-safe sans Mutex
-- AppContext contient les 5 repository traits (Arc<dyn Trait>) + placeholders audit/policy/cache
+- BudgetState utilise AtomicU32 avec compare_exchange pour des compteurs thread-safe sans race condition
+- AppContext contient les 5 repository traits (Arc<dyn Trait>) + audit/policy derrière Arc<RwLock<>> pour wiring différé
 - AuditSink et AccessPolicy définis comme traits mais pas implémentés (stories 2.1/3.2)
 - Aucune importation reqwest ou rmcp dans app.rs (vérifié)
 - Aucun module existant modifié sauf Cargo.toml et lib.rs
-- 234 tests passent, clippy clean
-- `cargo build --workspace` compile sans erreur
+- 243 tests passent, clippy clean
+- Code review : 12 patches appliqués (compare_exchange atomique, NaN guard, csrf_token getter, auto_deny supprimé, RwLock<Option> pour audit/policy, reset_budgets, etc.)
 
 ## Story Completion Status
 
-- **Status:** review
+- **Status:** done
 - **Completion note:** Ultimate context engine analysis completed — comprehensive developer guide created
 - **Dependencies:** Stories 1.1–1.4 (domain types, error hierarchy, Config, TrailBaseClient stateless ports, 5 repository traits)
 - **Next story:** Story 1.6 — Authentification et gestion de session (login, refresh_session, logout via AuthRepository)
 
 ## Change Log
 
-- 2026-06-22: Story 1.5 créée via BMad Create Story — AppContext, SessionContext, BudgetState, PendingAction, AuditSink/AccessPolicy traits définis dans app.rs.
-- 2026-06-22: Story 1.5 implémentée — app.rs créé avec ~570 lignes de code + ~110 lignes de tests. uuid 1.16 ajouté. 234 tests passent, clippy clean.
+- 2026-06-22: Story 1.5 créée via BMad Create Story.
+- 2026-06-22: Story 1.5 implémentée — app.rs créé. 234 tests, clippy clean.
+- 2026-06-22: Code review complété — 1 decision-needed, 11 patch, 4 defer, 2 dismiss. Decision: reset_budgets() dédiée.
+- 2026-06-22: 12 patches appliqués — compare_exchange atomique, NaN guard, csrf_token getter, auto_deny supprimé, RwLock<Option> pour audit/policy, etc. 243 tests, clippy clean. Story done.
+
+### Review Findings
+
+#### `decision-needed` (1 item — awaiting your decision)
+
+- [x] **[Review][Decision] invalidate() + re-auth leaves budgets at zero** — `SessionContext::invalidate()` appelle `budgets.reset()`, ce qui remet creates_remaining et endpoint_calls_remaining à 0. Après `set_tokens()` (re-login), les budgets restent à 0. La question était : faut-il restaurer les budgets après re-auth ? **Décision :** Créer une méthode `reset_budgets(&mut self, config: &Config)` dédiée sur SessionContext, appelée explicitement par le service d'auth (Story 1.6) lors du login. `invalidate()` continue de reset les budgets (logout = reset complet). [app.rs:249-255]
+
+#### `patch` (12 items — fixables sans décision humaine)
+
+- [x] **[Review][Patch] SessionContext::reset_budgets() manquante** — Créé `pub fn reset_budgets(&mut self, config: &Config)` sur SessionContext. Appelée explicitement par le service d'auth (Story 1.6) lors du login. [app.rs:249-255] ✅
+
+- [x] **[Review][Patch] Race condition in BudgetState atomic budget** — Remplacé `fetch_sub(1, Relaxed)` + `store(0, Relaxed)` par une boucle `compare_exchange_weak` atomique conditionnelle. Plus de window TOCTOU entre threads concurrents. [app.rs:78-97] ✅
+
+- [x] **[Review][Patch] Panic on NaN/negative/infinite timeout_secs in purge_expired_confirmations** — Ajouté `assert!(timeout_secs.is_finite())` dans `PendingAction::new()` + clamp entre 0 et 3600. [app.rs:130] ✅
+
+- [x] **[Review][Patch] set_audit_sink/set_policy require &mut self mais AppContext est partagé via Arc** — Remplacé les champs audit/policy par `Arc<RwLock<Option<Arc<dyn ...>>>>`. Les setters acceptent `&self`. Peuvent être appelés après wrapping dans `Arc<AppContext>`. [app.rs:189-196] ✅
+
+- [x] **[Review][Patch] csrf_token stored but no public getter** — Ajouté `pub fn csrf_token(&self) -> Option<&str>`. [app.rs:173-177] ✅
+
+- [x] **[Review][Patch] auto_deny field on PendingAction hard-coded true and never read** — Supprimé le champ `auto_deny` de `PendingAction`. [app.rs:125, 137] ✅
+
+- [x] **[Review][Patch] max_pending=0 silently disables all confirmations** — Traité 0 comme "illimité" : `if self.max_pending > 0 && ...`. [app.rs:231] ✅
+
+- [x] **[Review][Patch] confirmation_timeout_secs config field never applied to PendingAction** — Stocké `default_timeout_secs: f64` dans `SessionContext::with_config()` à partir de `config.confirmation_timeout_secs`. [app.rs:130, 222] ✅
+
+- [x] **[Review][Patch] PendingAction timeout runs from construction, not registration** — Réinitialisé `created_at = Instant::now()` dans `add_pending_confirmation()`. [app.rs:130-138, 285] ✅
+
+- [x] **[Review][Patch] Timed tests use thread::sleep, inherently flaky on CI** — Remplacés les `thread::sleep` par des timeouts à 0 (expiration immédiate) ou des assertions directes sans attente. [app.rs:769, 878, 1105] ✅
+
+- [x] **[Review][Patch] Concurrent budget test under-asserts** — Renforcé l'assertion de `<= 1000` à `== 0` (maintenant que la race condition atomique est corrigée). [app.rs:1070-1092] ✅
+
+- [x] **[Review][Patch] SessionContext missing Sync compile-time check** — Ajouté `assert_session_context_is_send_sync()` qui vérifie `Send + Sync` (remplace l'ancienne fonction qui ne vérifiait que `Send`). [app.rs:tests section] ✅
+
+#### `defer` (4 items — pré-existants, non introduits par ce diff)
+
+- [x] **[Review][Defer] migrations_in_flight stored but never bounded/mutated** — Le compteur `migrations_in_flight` est défini mais aucune méthode `try_start_migration()`/`end_migration()` n'existe, et aucun code métier ne le lit. C'est une réserve pour Story 3.3 (Guards: budget migration). Déferré intentionnellement. [app.rs:55]
+
+- [x] **[Review][Defer] BudgetState::reset() peut race avec try_use_* concurrents** — `reset()` utilise `store(0, Relaxed)` pendant que `try_use_*` utilise `fetch_sub`. En pratique, `reset()` est appelé sous `&mut self` de SessionContext (RwLock write), donc les accès atomiques concurrents ne peuvent pas avoir lieu pendant un reset — l'écriture RwLock bloque les lectures. Déferré, pas de problème en pratique. [app.rs:100-104]
+
+- [x] **[Review][Defer] schema_cache RwLock n'a pas de fallback contended-read** — Si une écriture lente (fetch schéma via réseau) bloque le RwLock, tous les lecteurs concurrents sont bloqués. Pas de `try_read()`/`try_write()` fallback. Design pré-existant — la gestion fine du cache et du TTL est dans Story 2.2. Déferré. [app.rs:416-417]
+
+- [x] **[Review][Defer] PendingAction::is_expired() NaN-handling inconsistency** — `is_expired()` gère NaN silencieusement (comparaison toujours false) alors que `purge_expired_confirmations` panique sur NaN (via `Duration::from_secs_f64`). La validation dans le constructeur (patch #2) rend ce point sans conséquence. Déferré. [app.rs:143]
+
+#### `dismiss` (2 items — bruit ou déjà géré)
+
+- ~~[BudgetState atomics are redundant under RwLock]~~ — Dismiss : les atomiques dans BudgetState offrent une garantie de thread-safety au niveau du compteur lui-même, indépendamment du verrou RwLock de SessionContext. Un service pourrait accéder directement à `session.budgets` sans prendre le read lock, et les atomiques protègent contre ce cas.
+
+- ~~[invalidate() resets migrations_in_flight to 0 while migraitons may be active]~~ — Dismiss : c'est un design intentionnel. `invalidate()` est un reset complet de session. Si une migration est en cours, c'est une condition de bord gérée par Story 3.3 (guards).
