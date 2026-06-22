@@ -1,20 +1,21 @@
 use clap::Parser;
 use mcp_trailbase_core::config::Config;
+use std::str::FromStr;
 
-/// Valide que le mode est l'une des valeurs autorisées (message formaté par clap).
+/// Valide que le mode est l'une des valeurs autorisées (délègue à AccessMode).
 fn parse_mode(s: &str) -> Result<String, String> {
-    match s {
-        "read-only" | "builder" | "admin" => Ok(s.to_string()),
-        _ => Err(format!(
+    mcp_trailbase_core::AccessMode::from_str(s)
+        .map(|_| s.to_string())
+        .map_err(|_| format!(
             "invalid mode '{s}': expected one of read-only, builder, admin"
-        )),
-    }
+        ))
 }
 
 /// Valide que le transport est "stdio" (seul supporté en v1).
 fn parse_transport(s: &str) -> Result<String, String> {
-    if s == "stdio" {
-        Ok(s.to_string())
+    let trimmed = s.trim();
+    if trimmed == "stdio" {
+        Ok(trimmed.to_string())
     } else {
         Err(format!(
             "invalid transport '{s}': only 'stdio' is supported in v1"

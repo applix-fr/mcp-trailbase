@@ -141,7 +141,7 @@ impl From<PolicyError> for McpError {
             PolicyError::ConfirmationRejected(msg) => McpError::ConfirmationRejected(msg),
             PolicyError::ConfirmationTimeout(msg) => McpError::ConfirmationTimeout(msg),
             PolicyError::MaxPendingConfirmations(msg) => {
-                McpError::Internal(format!("max pending confirmations reached: {msg}"))
+                McpError::BudgetExceeded(format!("max pending confirmations reached: {msg}"))
             }
             PolicyError::Internal(msg) => McpError::Internal(msg),
         }

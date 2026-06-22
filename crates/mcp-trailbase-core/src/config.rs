@@ -100,7 +100,8 @@ pub struct Config {
     // ─── Credentials (NE JAMAIS dans TOML — seulement CLI/env) ───
     /// Mot de passe du compte service TrailBase
     /// ⚠️ NE PEUT PAS être chargé depuis le fichier TOML
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// ⚠️ N'est JAMAIS sérialisé (protégé contre les fuites)
+    #[serde(skip_serializing)]
     pub password: Option<String>,
 }
 
@@ -190,6 +191,7 @@ fn parse_env_number<T: std::str::FromStr>(env_name: &str) -> Option<T> {
         Ok(v) => Some(v),
         Err(_) => {
             tracing::warn!("Ignoring {env_name}='{s}' — not a valid number");
+            eprintln!("Warning: ignoring {env_name}='{s}' — not a valid number");
             None
         }
     }
@@ -331,29 +333,58 @@ impl Config {
             }
         }
 
-        // 6. retry_backoff_base_ms doit être > 0
+        // 6. retry_backoff_base_ms doit être > 0 et ≤ 60_000 (1 min max)
         if let Some(base) = self.retry_backoff_base_ms {
             if base == 0 {
                 return Err(ConfigError::Validation(
                     "retry_backoff_base_ms must be > 0".to_string(),
                 ));
             }
+            if base > 60_000 {
+                return Err(ConfigError::Validation(format!(
+                    "retry_backoff_base_ms must be ≤ 60000, got {base}"
+                )));
+            }
         }
 
-        // 7. http_timeout_secs >= 1
+        // 7. http_timeout_secs >= 1 et ≤ 300 (5 min max)
         if let Some(timeout) = self.http_timeout_secs {
             if timeout < 1 {
                 return Err(ConfigError::Validation(format!(
                     "http_timeout_secs must be >= 1, got {timeout}"
                 )));
             }
+            if timeout > 300 {
+                return Err(ConfigError::Validation(format!(
+                    "http_timeout_secs must be ≤ 300, got {timeout}"
+                )));
+            }
         }
 
-        // 8. payload_limit_bytes >= 1024 (1KB minimum)
+        // 8. payload_limit_bytes >= 1024 (1KB minimum) et ≤ 1_073_741_824 (1GB max)
         if let Some(limit) = self.payload_limit_bytes {
             if limit < 1024 {
                 return Err(ConfigError::Validation(format!(
                     "payload_limit_bytes must be >= 1024, got {limit}"
+                )));
+            }
+            if limit > 1_073_741_824 {
+                return Err(ConfigError::Validation(format!(
+                    "payload_limit_bytes must be ≤ 1073741824, got {limit}"
+                )));
+            }
+        }
+
+        // 9. retry_attempts ∈ [1, 10] (au moins 1 tentative, max 10)
+        if let Some(attempts) = self.retry_attempts {
+            if attempts < 1 {
+                return Err(ConfigError::Validation(format!(
+                    "retry_attempts must be >= 1, got {attempts}"
+                )));
+            }
+            if attempts > 10 {
+                return Err(ConfigError::Validation(format!(
+                    "retry_attempts must be ≤ 10, got {attempts}"
                 )));
             }
         }

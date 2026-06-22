@@ -151,6 +151,11 @@ impl TrailBaseClient {
         body: Option<Value>,
         token: Option<&str>,
     ) -> Result<Value, crate::error::BackendError> {
+        if path.starts_with("//") {
+            return Err(crate::error::BackendError::Validation(format!(
+                "Invalid URL path '{path}': path must not start with '//'"
+            )));
+        }
         let url = self.base_url.join(path).map_err(|e| {
             crate::error::BackendError::Internal(format!("Invalid URL path '{path}': {e}"))
         })?;
@@ -160,7 +165,7 @@ impl TrailBaseClient {
         for attempt in 1..=max_attempts {
             let mut req = self.client.request(method.clone(), url.clone());
 
-            if let Some(t) = token {
+            if let Some(t) = token.filter(|t| !t.is_empty()) {
                 req = req.header("Authorization", format!("Bearer {t}"));
             }
 
@@ -179,7 +184,8 @@ impl TrailBaseClient {
                     let body_text = Self::extract_error_body(response).await;
                     let error = Self::map_status(status, body_text);
 
-                    if status.is_server_error() && attempt < max_attempts {
+                    if (status.is_server_error() || status.as_u16() == 429)
+                        && attempt < max_attempts {
                         let delay_ms = self.backoff_delay(attempt).as_millis();
                         tracing::warn!(
                             "Request failed (attempt {attempt}/{max_attempts}), retrying in {delay_ms}ms: {error}",
@@ -199,8 +205,17 @@ impl TrailBaseClient {
                         tokio::time::sleep(self.backoff_delay(attempt)).await;
                         continue;
                     }
+                    let error_kind = if e.is_timeout() {
+                        "timeout"
+                    } else if e.is_connect() {
+                        "connection refused"
+                    } else if e.is_decode() {
+                        "decode error"
+                    } else {
+                        "network error"
+                    };
                     return Err(crate::error::BackendError::Network(format!(
-                        "Request failed after {max_attempts} attempts: {e}"
+                        "Request failed after {max_attempts} attempts ({error_kind}): {e}"
                     )));
                 }
             }
@@ -226,6 +241,9 @@ impl TrailBaseClient {
             400 | 409 | 422 => crate::error::BackendError::Validation(
                 body_text.unwrap_or_else(|| format!("Validation error (HTTP {status})")),
             ),
+            429 => crate::error::BackendError::Internal(
+                body_text.unwrap_or_else(|| "Rate limited (HTTP 429)".into()),
+            ),
             s if s >= 500 => crate::error::BackendError::Internal(
                 body_text.unwrap_or_else(|| format!("Server error (HTTP {s})")),
             ),
@@ -246,7 +264,19 @@ impl TrailBaseClient {
     }
 
     /// Parse le body d'une réponse de succès en JSON.
+    /// Limite la lecture à 10 Mo pour éviter les OOM.
+    const MAX_RESPONSE_BYTES: u64 = 10 * 1024 * 1024; // 10 MB
+
     async fn parse_body(response: reqwest::Response) -> Result<Value, crate::error::BackendError> {
+        // Vérifier le Content-Length avant de lire le body
+        if let Some(content_length) = response.content_length() {
+            if content_length > Self::MAX_RESPONSE_BYTES {
+                return Err(crate::error::BackendError::Internal(format!(
+                    "Response body too large: {content_length} bytes (max: {})",
+                    Self::MAX_RESPONSE_BYTES
+                )));
+            }
+        }
         let bytes = response.bytes().await.map_err(|e| {
             crate::error::BackendError::Network(format!("Failed to read response body: {e}"))
         })?;
@@ -258,20 +288,20 @@ impl TrailBaseClient {
 
         serde_json::from_slice(&bytes).map_err(|e| {
             crate::error::BackendError::Internal(format!(
-                "Failed to parse response as JSON: {e} (body: {})",
-                String::from_utf8_lossy(&bytes)
-                    .chars()
-                    .take(200)
-                    .collect::<String>()
+                "Failed to parse response as JSON: {e}"
             ))
         })
     }
 
     /// Calcule le délai de backoff pour la i-ème tentative.
     /// `attempt` est 1-indexé : base × 2^(attempt-1).
+    /// Le délai est plafonné à 60 secondes pour éviter les débordements.
     fn backoff_delay(&self, attempt: u32) -> Duration {
-        let exponent = attempt.saturating_sub(1); // 0, 1, 2...
-        let delay_ms = self.retry_backoff_ms * (1u64 << exponent); // base * 2^exponent
+        let exponent = (attempt.saturating_sub(1)).min(63); // 0, 1, 2... max 63 pour éviter shift overflow
+        let delay_ms = self
+            .retry_backoff_ms
+            .saturating_mul(1u64 << exponent)  // base * 2^exponent
+            .min(60_000); // plafonné à 60s
         Duration::from_millis(delay_ms)
     }
 
@@ -793,13 +823,12 @@ mod tests {
             .mount(&mock_server)
             .await;
 
-        // Timeout très court (50ms) pour garantir le déclenchement
+        // Timeout plus court que le délai simulé (5s)
         let config = ClientConfig {
-            http_timeout_secs: 1, // 1 seconde
+            http_timeout_secs: 1, // 1 seconde — bien inférieur au délai de 5s
             retry_attempts: 1,    // pas de retry
             ..ClientConfig::default()
         };
-        // Construire le client avec un timeout très court
         let client = TrailBaseClient::new(&mock_server.uri(), &config).unwrap();
         let err = client.get("/api/slow", None).await.unwrap_err();
         assert!(matches!(err, BackendError::Network(_)));

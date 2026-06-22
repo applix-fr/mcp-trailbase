@@ -15,3 +15,10 @@ This file tracks items deferred during code reviews for follow-up in later stori
 - Noms env vars incohérents — Convention de nommage, pas bloquant
 - Bornes budgétaires non validées — Pas dans la spec actuelle
 - Tests multi-octets Intention manquants — Pré-existant Story 1.1
+
+## Deferred from: code review of 1-3-client-http-trailbase-et-traduction-derreurs-backend (2026-06-22)
+
+- Duplication validation URL entre config.rs et backend.rs — refactor à faire après stabilisation du code
+- `host == "::1"` redondant avec `ip.is_loopback()` — inoffensif, nettoyage cosmétique
+- Tests with_env_vars contamination parallèle dans config.rs — pré-existant, à adresser dans PR dédiée avec serial_test
+- AC #4 du spec Story 1.3 à corriger : `request()` n'est pas `pub` — le code est correct, le spec surestime la visibilité

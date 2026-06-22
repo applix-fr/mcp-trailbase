@@ -750,7 +750,39 @@ Fichiers modifiés :
 
 ## Story Completion Status
 
-- **Status:** review
+- **Status:** done
 - **Completion note:** Ultimate context engine analysis completed — comprehensive developer guide created with TrailBaseClient struct, URL validation, HTTP error mapping, retry policy with backoff, wiremock test infrastructure, and strict architecture compliance rules.
 - **Dependencies:** Story 1.1 (domain types + error hierarchy)
 - **Next story:** Story 1.4 — Repository traits et frontières applicatives
+
+### Review Findings
+
+#### decision-needed
+
+- [x] [Review][Decision] `request()` est privée alors que AC #4 la définit comme publique — CONSERVÉ tel quel. AC #4 du spec à corriger (deferred).
+- [x] [Review][Decision] `config.rs` modifié malgré le spec qui dit "inchangé" — ACCEPTÉ. 114 lignes ajoutées gardées.
+- [x] [Review][Decision] Scope creep — fichiers hors périmètre modifiés/créés : `main.rs` (+31), `tests/cli.rs` (+176 nouveau), `config.example.toml` (+13). ACCEPTÉ. Améliorations CLI gardées.
+
+#### patch
+
+- [x] [Review][Patch] PolicyError::MaxPendingConfirmations régressé de BudgetExceeded → Internal [`error.rs:143-145`] — **Fix:** revert to BudgetExceeded
+- [x] [Review][Patch] SSRF via `url::Url::join` dans `request()` [`backend.rs:154`] — **Fix:** rejeter les chemins commençant par `//`
+- [x] [Review][Patch] HTTP 429 (Rate Limited) non géré [`backend.rs:215-234`] — **Fix:** mapping 429 + retry
+- [x] [Review][Patch] Backoff shift overflow pour retry_attempts ≥ 65 [`backend.rs:274`] — **Fix:** exponent cap à 63
+- [x] [Review][Patch] Backoff multiplication overflow (wraparound release) [`backend.rs:274`] — **Fix:** saturating_mul + cap 60s
+- [x] [Review][Patch] Aucune borne supérieure sur les champs numériques Config [`config.rs`] — **Fix:** max validation ajoutée
+- [x] [Review][Patch] parse_env_number ignore silencieusement les valeurs invalides [`config.rs:187-195`] — **Fix:** eprintln! fallback ajouté
+- [x] [Review][Patch] Incohérence trimming transport CLI vs TOML/env [`main.rs:16-22`, `config.rs:316`] — **Fix:** trim dans parse_transport
+- [x] [Review][Patch] Password fuit via `#[derive(Serialize)]` [`config.rs`] — **Fix:** #[serde(skip_serializing)]
+- [x] [Review][Patch] parse_body sans limite mémoire (ignore payload_limit_bytes) [`backend.rs:249-257`] — **Fix:** Content-Length check < 10MB
+- [x] [Review][Patch] Corps de réponse sensible leaké dans message d'erreur [`backend.rs:259-266`] — **Fix:** body supprimé du message
+- [x] [Review][Patch] Erreur réseau perdue dans string (type effacé) [`backend.rs:202-204`] — **Fix:** classification dans le message
+- [x] [Review][Patch] `Some("")` comme token → Authorization header vide [`backend.rs:163-165`] — **Fix:** filter empty tokens
+- [x] [Review][Patch] parse_mode ne délègue pas à `AccessMode::from_str` [`main.rs:5-11`] — **Fix:** délégation AccessMode
+- [x] [Review][Patch] test_timeout — commentaire "50ms" incohérent avec valeur 1s [`backend.rs:797-801`] — **Fix:** commentaire mis à jour
+
+#### defer
+
+- [x] [Review][Defer] Duplication validation URL entre config.rs et backend.rs [`config.rs:301-312`, `backend.rs:88-98`] — refactor après stabilisation
+- [x] [Review][Defer] `host == "::1"` redondant avec `ip.is_loopback()` [`backend.rs:92-93`] — inoffensif, nettoyage cosmétique
+- [x] [Review][Defer] Tests with_env_vars contamination parallèle [`config.rs`] — pré-existant, à adresser dans PR dédiée
