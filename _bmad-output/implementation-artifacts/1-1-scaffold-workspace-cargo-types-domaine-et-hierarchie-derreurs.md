@@ -497,8 +497,29 @@ Nouveaux fichiers :
 
 - 2026-06-22 : Implémentation initiale du scaffold Cargo, types de domaine et hiérarchie d'erreurs.
 
+### Review Findings
+
+✅ **Code review clean** — toutes les couches passées (Blind Hunter, Edge Case Hunter, Acceptance Auditor).
+
+13 findings corrigés par le commit `74d17ae` :
+- `#[serde(try_from = "String")]` sur Intention et RecordId (validation désérialisation)
+- `RecordId::new()` avec champ privé + validation non-vide
+- `chars().count()` au lieu de `len()` (respect Unicode)
+- `BackendError::Network` simplifié en `String` (plus de boxed error perdu)
+- `#[serde(alias = "ro"/"b"/"a")]` sur AccessMode (alignement CLI/Serde)
+- `#[non_exhaustive]` sur toutes les enums
+- `#[derive(Clone)]` sur les 3 types d'erreur
+- `#[serde(deny_unknown_fields)]` sur Capabilities
+- `FromStr` pour RiskLevel avec alias courts
+- `ConfirmationTimeout` mapping direct PolicyError → McpError
+- `BackendError::Unexpected` retiré (fusionné dans Internal)
+- TODOs en anglais
+- Contextes préservés dans toutes les conversions `From`
+
+0 findings restants après triage.
+
 ## Story Completion Status
 
-- **Status:** review
-- **Completion note:** Implémentation complète — workspace Cargo avec 2 crates, 7 types de domaine, 3 hiérarchies d'erreur, 61 tests passent.
+- **Status:** done
+- **Completion note:** Implémentation complète — workspace Cargo avec 2 crates, 7 types de domaine, 3 hiérarchies d'erreur, 61 tests passent. Revue code effectuée, 13 corrections appliquées.
 - **Dependencies:** Aucune (première story du projet)
