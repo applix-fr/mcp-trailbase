@@ -17,6 +17,10 @@ pub use ports::{
     AuthRepository, EndpointRepository, InstanceRepository, RecordRepository,
     SchemaRepository,
 };
+
+// AppContext (global shared state) + SessionContext (per-session state)
+pub mod app;
+pub use app::{AppContext, AuditEntry, AuditSink, BudgetState, CachedSchema, PendingAction, SessionContext, AccessPolicy};
 pub mod permissions; // TODO: implemented in Story 2.1 (ReadOnlyPolicy) / 3.1 (BuilderPolicy, AdminPolicy)
 pub mod backend;
 pub mod auth; // TODO: implemented in Story 1.6 (login, refresh_session, logout)
