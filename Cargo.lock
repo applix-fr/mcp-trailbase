@@ -830,6 +830,7 @@ dependencies = [
 name = "mcp-trailbase-core"
 version = "0.1.0"
 dependencies = [
+ "async-trait",
  "reqwest",
  "rmcp",
  "schemars",

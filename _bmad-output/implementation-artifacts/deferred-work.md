@@ -22,3 +22,7 @@ This file tracks items deferred during code reviews for follow-up in later stori
 - `host == "::1"` redondant avec `ip.is_loopback()` — inoffensif, nettoyage cosmétique
 - Tests with_env_vars contamination parallèle dans config.rs — pré-existant, à adresser dans PR dédiée avec serial_test
 - AC #4 du spec Story 1.3 à corriger : `request()` n'est pas `pub` — le code est correct, le spec surestime la visibilité
+
+## Deferred from: code review of 1-4-repository-traits-et-frontieres-applicatives (2026-06-22)
+
+- Pas de validation d'entrée aux frontières des traits — Les paramètres `&str` (table, id, name) acceptent des chaînes vides. La validation appartient à la couche service au-dessus des ports. Choix délibéré d'architecture hexagonale.

@@ -10,6 +10,13 @@ pub use domain::{
     ParseRecordIdError, ParseRiskLevelError, RecordData, RecordId, RiskLevel, TableInfo,
 };
 pub use error::{BackendError, McpError, PolicyError};
+
+// Déclaration et réexport des ports (repository traits)
+pub mod ports;
+pub use ports::{
+    AuthRepository, EndpointRepository, InstanceRepository, RecordRepository,
+    SchemaRepository,
+};
 pub mod permissions; // TODO: implemented in Story 2.1 (ReadOnlyPolicy) / 3.1 (BuilderPolicy, AdminPolicy)
 pub mod backend;
 pub mod auth; // TODO: implemented in Story 1.6 (login, refresh_session, logout)

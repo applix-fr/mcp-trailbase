@@ -15,6 +15,10 @@ rmcp = { version = "1.7.0", features = ["schemars", "macros", "server"] }
 schemars = "1.2.1"
 toml = "1.1"
 url = "2.5"
+async-trait = "0.1"
+
+[features]
+test-utils = []
 
 [dev-dependencies]
 wiremock = "0.6"
