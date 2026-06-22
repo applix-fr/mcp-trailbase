@@ -6,6 +6,7 @@ use thiserror::Error;
 
 /// Erreur de la couche backend (communication HTTP avec TrailBase).
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum BackendError {
     #[error("Authentication failed: {0}")]
     Auth(String),
@@ -19,14 +20,12 @@ pub enum BackendError {
     #[error("Validation error: {0}")]
     Validation(String),
 
+    /// Erreur réseau avec source chaînée (préserve la cause racine HTTP).
     #[error("Network error: {0}")]
     Network(#[source] Box<dyn std::error::Error + Send + Sync>),
 
     #[error("Internal error: {0}")]
     Internal(String),
-
-    #[error("Unexpected error: {0}")]
-    Unexpected(String),
 }
 
 // ---------------------------------------------------------------------------
@@ -35,6 +34,7 @@ pub enum BackendError {
 
 /// Erreur de la couche permissions (policy / guard).
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum PolicyError {
     #[error("Access denied: {0}")]
     AccessDenied(String),
@@ -62,6 +62,7 @@ pub enum PolicyError {
 /// Erreur de la couche MCP (exposition au protocole).
 /// Les variants correspondent aux 9 types d'erreur standardisés MCP.
 #[derive(Error, Debug)]
+#[non_exhaustive]
 pub enum McpError {
     #[error("Auth error: {0}")]
     Auth(String),
@@ -83,6 +84,9 @@ pub enum McpError {
 
     #[error("Confirmation rejected: {0}")]
     ConfirmationRejected(String),
+
+    #[error("Confirmation timeout: {0}")]
+    ConfirmationTimeout(String),
 
     #[error("Internal error: {0}")]
     Internal(String),
@@ -108,7 +112,6 @@ impl From<BackendError> for PolicyError {
             // direct en policy → Internal avec contexte.
             BackendError::NotFound(msg) => PolicyError::Internal(format!("not found during policy check: {msg}")),
             BackendError::Validation(msg) => PolicyError::Internal(format!("validation error during policy check: {msg}")),
-            BackendError::Unexpected(msg) => PolicyError::Internal(format!("unexpected error during policy check: {msg}")),
         }
     }
 }
@@ -124,7 +127,6 @@ impl From<BackendError> for McpError {
             BackendError::Validation(msg) => McpError::Validation(msg),
             BackendError::Network(_) => McpError::Network(err.to_string()),
             BackendError::Internal(msg) => McpError::Internal(msg),
-            BackendError::Unexpected(msg) => McpError::Internal(msg),
         }
     }
 }
@@ -137,7 +139,7 @@ impl From<PolicyError> for McpError {
             PolicyError::AccessDenied(msg) => McpError::Forbidden(msg),
             PolicyError::BudgetExceeded(msg) => McpError::BudgetExceeded(msg),
             PolicyError::ConfirmationRejected(msg) => McpError::ConfirmationRejected(msg),
-            PolicyError::ConfirmationTimeout(msg) => McpError::ConfirmationRejected(msg),
+            PolicyError::ConfirmationTimeout(msg) => McpError::ConfirmationTimeout(msg),
             PolicyError::MaxPendingConfirmations(msg) => McpError::BudgetExceeded(msg),
             PolicyError::Internal(msg) => McpError::Internal(msg),
         }
@@ -182,12 +184,6 @@ mod tests {
     fn test_backend_error_display_internal() {
         let err = BackendError::Internal("something broke".to_string());
         assert_eq!(err.to_string(), "Internal error: something broke");
-    }
-
-    #[test]
-    fn test_backend_error_display_unexpected() {
-        let err = BackendError::Unexpected("weird state".to_string());
-        assert_eq!(err.to_string(), "Unexpected error: weird state");
     }
 
     // --- PolicyError Display ---
@@ -382,7 +378,7 @@ mod tests {
     fn test_from_policy_confirmation_timeout_to_mcp() {
         let policy = PolicyError::ConfirmationTimeout("too slow".to_string());
         let mcp: McpError = policy.into();
-        assert!(matches!(mcp, McpError::ConfirmationRejected(_)));
+        assert!(matches!(mcp, McpError::ConfirmationTimeout(_)));
     }
 
     #[test]

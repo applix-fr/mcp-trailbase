@@ -1,1 +1,1 @@
-// TODO: implémenté dans Story 2.3 (resource trailbase://instance)
+// TODO: implemented in Story 2.3 (resource trailbase://instance)

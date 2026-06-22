@@ -1,1 +1,1 @@
-// TODO: implémenté dans Story 3.5 (call_endpoint)
+// TODO: implemented in Story 3.5 (call_endpoint)

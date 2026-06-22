@@ -1,1 +1,1 @@
-// TODO: implémenté dans Story 1.3 (TrailBaseClient + traduction d'erreurs backend)
+// TODO: implemented in Story 1.3 (TrailBaseClient + backend error translation)

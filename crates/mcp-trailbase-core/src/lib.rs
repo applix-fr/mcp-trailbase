@@ -6,16 +6,16 @@ pub mod error;
 // les symboles essentiels depuis `mcp_trailbase_core::` directement.
 pub use config::{Config, ConfigError};
 pub use domain::{
-    AccessMode, Capabilities, Intention, ParseAccessModeError, ParseIntentionError, RecordData,
-    RecordId, RiskLevel, TableInfo,
+    AccessMode, Capabilities, Intention, ParseAccessModeError, ParseIntentionError,
+    ParseRecordIdError, ParseRiskLevelError, RecordData, RecordId, RiskLevel, TableInfo,
 };
 pub use error::{BackendError, McpError, PolicyError};
-pub mod permissions; // TODO: implémenté dans Story 2.1 / 3.1
-pub mod backend; // TODO: implémenté dans Story 1.3
-pub mod auth; // TODO: implémenté dans Story 1.6
-pub mod schema; // TODO: implémenté dans Story 2.2
-pub mod records; // TODO: implémenté dans Story 2.6
-pub mod migrations; // TODO: implémenté dans Story 3.6
-pub mod endpoints; // TODO: implémenté dans Story 3.5
-pub mod instance; // TODO: implémenté dans Story 2.3
-pub mod mcp; // TODO: implémenté dans Story 1.7
+pub mod permissions; // TODO: implemented in Story 2.1 (ReadOnlyPolicy) / 3.1 (BuilderPolicy, AdminPolicy)
+pub mod backend; // TODO: implemented in Story 1.3 (TrailBaseClient + error translation)
+pub mod auth; // TODO: implemented in Story 1.6 (login, refresh_session, logout)
+pub mod schema; // TODO: implemented in Story 2.2 (schema TTL cache + introspection repository)
+pub mod records; // TODO: implemented in Story 2.6 (get_record, list_records)
+pub mod migrations; // TODO: implemented in Story 3.6 (propose_migration)
+pub mod endpoints; // TODO: implemented in Story 3.5 (call_endpoint)
+pub mod instance; // TODO: implemented in Story 2.3 (resource trailbase://instance)
+pub mod mcp; // TODO: implemented in Story 1.7 (MCP server + stdio transport)

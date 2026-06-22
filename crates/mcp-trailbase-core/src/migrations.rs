@@ -1,1 +1,1 @@
-// TODO: implémenté dans Story 3.6 (propose_migration)
+// TODO: implemented in Story 3.6 (propose_migration)

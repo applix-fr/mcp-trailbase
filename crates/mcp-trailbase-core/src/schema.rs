@@ -1,1 +1,1 @@
-// TODO: implémenté dans Story 2.2 (cache schéma TTL + repository d'introspection)
+// TODO: implemented in Story 2.2 (schema TTL cache + introspection repository)

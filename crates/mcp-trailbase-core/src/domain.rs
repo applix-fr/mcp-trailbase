@@ -10,6 +10,7 @@ use std::str::FromStr;
 /// des opérations (introspection progressive).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
+#[non_exhaustive]
 pub enum AccessMode {
     ReadOnly,
     Builder,
@@ -76,6 +77,7 @@ impl std::error::Error for ParseAccessModeError {}
 /// du contenu (mots-clés SQL, endpoint configuré, etc.).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[non_exhaustive]
 pub enum RiskLevel {
     Safe,
     Risky,
@@ -91,6 +93,41 @@ impl fmt::Display for RiskLevel {
         }
     }
 }
+
+impl FromStr for RiskLevel {
+    type Err = ParseRiskLevelError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            "safe" | "s" => Ok(RiskLevel::Safe),
+            "risky" | "r" => Ok(RiskLevel::Risky),
+            "critical" | "c" => Ok(RiskLevel::Critical),
+            _ => Err(ParseRiskLevelError {
+                provided: s.to_string(),
+                valid: "safe, risky, critical".to_string(),
+            }),
+        }
+    }
+}
+
+/// Erreur levée quand une chaîne ne correspond à aucun niveau de risque valide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseRiskLevelError {
+    pub provided: String,
+    pub valid: String,
+}
+
+impl fmt::Display for ParseRiskLevelError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "invalid risk level '{}': expected one of {}",
+            self.provided, self.valid
+        )
+    }
+}
+
+impl std::error::Error for ParseRiskLevelError {}
 
 // ---------------------------------------------------------------------------
 // Intention
@@ -204,8 +241,35 @@ impl TableInfo {
 // ---------------------------------------------------------------------------
 
 /// Identifiant unique d'un enregistrement TrailBase.
+///
+/// Validation: la chaîne interne ne peut pas être vide.
+/// Construire via [`RecordId::new`] ou [`RecordId::from`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub struct RecordId(pub String);
+pub struct RecordId(String);
+
+impl RecordId {
+    /// Crée un `RecordId` si la chaîne n'est pas vide.
+    pub fn new(id: impl Into<String>) -> Result<Self, ParseRecordIdError> {
+        let s = id.into();
+        if s.is_empty() {
+            Err(ParseRecordIdError {
+                reason: "record ID cannot be empty".to_string(),
+            })
+        } else {
+            Ok(RecordId(s))
+        }
+    }
+
+    /// Retourne une référence à la chaîne interne.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Consomme le `RecordId` et retourne la chaîne interne.
+    pub fn into_inner(self) -> String {
+        self.0
+    }
+}
 
 impl fmt::Display for RecordId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -218,6 +282,20 @@ impl AsRef<str> for RecordId {
         &self.0
     }
 }
+
+/// Erreur levée quand un ID d'enregistrement est invalide.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParseRecordIdError {
+    pub reason: String,
+}
+
+impl fmt::Display for ParseRecordIdError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid record ID: {}", self.reason)
+    }
+}
+
+impl std::error::Error for ParseRecordIdError {}
 
 // ---------------------------------------------------------------------------
 // RecordData
@@ -457,6 +535,26 @@ mod tests {
         assert_eq!(deserialized.0, data.0);
     }
 
+    // --- RiskLevel FromStr ---
+
+    #[test]
+    fn test_risk_level_from_str_valid() {
+        assert_eq!("safe".parse::<RiskLevel>().unwrap(), RiskLevel::Safe);
+        assert_eq!("s".parse::<RiskLevel>().unwrap(), RiskLevel::Safe);
+        assert_eq!("risky".parse::<RiskLevel>().unwrap(), RiskLevel::Risky);
+        assert_eq!("r".parse::<RiskLevel>().unwrap(), RiskLevel::Risky);
+        assert_eq!("critical".parse::<RiskLevel>().unwrap(), RiskLevel::Critical);
+        assert_eq!("c".parse::<RiskLevel>().unwrap(), RiskLevel::Critical);
+    }
+
+    #[test]
+    fn test_risk_level_from_str_invalid() {
+        let err = "unknown".parse::<RiskLevel>().unwrap_err();
+        assert!(err.to_string().contains("invalid risk level"));
+        assert!(err.to_string().contains("'unknown'"));
+        assert!(err.to_string().contains("safe, risky, critical"));
+    }
+
     // --- ParseAccessModeError ---
 
     #[test]
@@ -471,5 +569,21 @@ mod tests {
     fn test_parse_intention_error_is_std_error() {
         fn assert_std_error<E: std::error::Error>() {}
         assert_std_error::<ParseIntentionError>();
+    }
+
+    // --- ParseRiskLevelError ---
+
+    #[test]
+    fn test_parse_risk_level_error_is_std_error() {
+        fn assert_std_error<E: std::error::Error>() {}
+        assert_std_error::<ParseRiskLevelError>();
+    }
+
+    // --- ParseRecordIdError ---
+
+    #[test]
+    fn test_parse_record_id_error_is_std_error() {
+        fn assert_std_error<E: std::error::Error>() {}
+        assert_std_error::<ParseRecordIdError>();
     }
 }

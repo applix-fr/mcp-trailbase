@@ -1,1 +1,1 @@
-// TODO: implémenté dans Story 1.7 (serveur MCP + transport stdio)
+// TODO: implemented in Story 1.7 (MCP server + stdio transport)

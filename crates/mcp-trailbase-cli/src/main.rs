@@ -82,7 +82,7 @@ mod tests {
         let _mode = mcp_trailbase_core::AccessMode::ReadOnly;
         let _risk = mcp_trailbase_core::RiskLevel::Safe;
         let _caps = mcp_trailbase_core::Capabilities::empty();
-        let _id = mcp_trailbase_core::RecordId("test".to_string());
+        let _id = mcp_trailbase_core::RecordId::new("test").unwrap();
 
         // Types d'erreur
         let _be = mcp_trailbase_core::BackendError::Auth("x".to_string());
