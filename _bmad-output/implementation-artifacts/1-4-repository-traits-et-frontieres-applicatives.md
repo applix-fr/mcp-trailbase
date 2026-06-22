@@ -674,14 +674,15 @@ Fichiers modifiés :
 
 ### Completion Notes
 
-- Story 1.4 implémentée — 5 repository traits définis, mocks testables, 174 tests passent
-- Tous les critères d'acceptation (12/12) validés
+- Story 1.4 implémentée — 5 repository traits définis, mocks testables, 184 tests passent
+- Tous les critères d'acceptation (12/12) validés + delete() ajouté au RecordRepository
 - Aucune importation reqwest ou rmcp dans ports/ (vérifié par grep)
-- Traits utilisent `token: Option<&str>` (pas SessionContext = découplage délibéré)
+- Traits utilisent `token: Option<&str>` (sauf AuthRepository — pattern auth-flow intentionnel)
 - Tous les tests existants préservés (151 tests backend + domain + config)
-- 23 nouveaux tests pour les mocks (call counts, fixtures, propagation d'erreurs, Send+Sync)
+- 33 nouveaux tests pour les mocks (call counts, fixtures, propagation d'erreurs, Send+Sync, token capture, Null normalization)
 - `cargo build --workspace` compile sans erreur
 - `cargo clippy --workspace -- -D warnings` passe sans aucun warning
+- Code review : 12/12 patches appliqués, 1 defer pré-existant, 1 dismiss
 
 ## Story Completion Status
 
