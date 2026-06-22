@@ -1,0 +1,530 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PRD Validation: mcp-trailbase</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --surface: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+    --verdict-strong: #16a34a;
+    --verdict-adequate: #65a30d;
+    --verdict-thin: #d97706;
+    --verdict-broken: #dc2626;
+    --sev-low: #64748b;
+    --sev-medium: #ca8a04;
+    --sev-high: #ea580c;
+    --sev-critical: #dc2626;
+    --grade-exc: #16a34a;
+    --grade-good: #65a30d;
+    --grade-fair: #d97706;
+    --grade-poor: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+  header.report-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 24px; }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .grade { padding: 10px 18px; border-radius: 8px; font-weight: 600; color: white; font-size: 15px; white-space: nowrap; }
+  .grade-fair { background: var(--grade-fair); }
+  .synthesis { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--muted); border-radius: 8px; padding: 18px 22px; margin-bottom: 24px; font-size: 15.5px; }
+  .synthesis p { margin: 0 0 10px; }
+  .synthesis p:last-child { margin-bottom: 0; }
+  .dimension-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; margin-bottom: 24px; }
+  .dim-card { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; }
+  .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+  section.dimension, section.reviewer-section { margin-bottom: 14px; }
+  section.dimension details, section.reviewer-section details { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  section summary { padding: 14px 20px; cursor: pointer; user-select: none; list-style: none; display: flex; align-items: center; gap: 12px; }
+  section summary::-webkit-details-marker { display: none; }
+  section summary::before { content: "▸"; display: inline-block; color: var(--muted); transition: transform 0.15s ease; }
+  section details[open] summary::before { transform: rotate(90deg); }
+  section summary h2 { display: inline; margin: 0; font-size: 16px; font-weight: 600; letter-spacing: -0.005em; flex: 1; }
+  .verdict-pill { font-size: 11px; padding: 3px 10px; border-radius: 999px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: white; }
+  .verdict-strong { background: var(--verdict-strong); }
+  .verdict-adequate { background: var(--verdict-adequate); }
+  .dim-body { padding: 4px 20px 18px; }
+  .dim-judgment { color: var(--text); font-size: 14.5px; }
+  .dim-judgment p { margin: 0 0 10px; }
+  .findings-list { padding: 0 20px 4px; }
+  article.finding { padding: 14px 0; border-top: 1px solid var(--border); }
+  article.finding:first-child { border-top: none; }
+  article.finding header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .badge { font-size: 10.5px; padding: 3px 8px; border-radius: 4px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; line-height: 1.4; }
+  .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+  .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+  .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+  .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+  .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+  .finding-location { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+  .finding-fix strong { color: var(--muted); font-weight: 500; }
+  .reviewer-source { font-size: 12px; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .mechanical { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 16px 20px; margin-top: 24px; font-size: 14px; }
+  .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mechanical ul { margin: 0; padding-left: 20px; }
+  .mechanical li { margin-bottom: 4px; color: var(--text); }
+  footer.report-footer { margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <header class="report-header">
+      <div class="title">
+        <h1>mcp-trailbase — Validation Report</h1>
+        <div class="subtitle">_bmad-output/planning-artifacts/prds/prd-mcp-trailbase-2026-06-21/prd.md</div>
+      </div>
+      <div class="grade grade-fair">FAIR</div>
+    </header>
+
+    <div class="synthesis">
+      <p>This PRD is strong on structure, strategic coherence, and scope honesty — the security-model-as-thesis is well-articulated, trade-offs are surfaced, and the feature set follows a unified arc. All seven rubric dimensions rate <strong>strong</strong> or <strong>adequate</strong>: no dimension is thin or broken. However, three critical findings (missing Glossary, two FRs with untestable testable consequences) and substantive adversarial findings (contradiction between "no raw SQL" and <code>propose_migration</code> accepting SQL, OAuth ambiguity, RLS identity ambiguity) mean the PRD needs a focused cleanup pass before it is build-ready. The adversarial and edge-case reviewers surfaced 77 additional findings, largely about unhandled boundary conditions — typical for a v1 draft and mostly resolvable during implementation or as Open Questions.</p>
+      <p>Grade <strong>Fair</strong> reflects the presence of critical-severity findings. Addressing the Glossary gap and the two unclear FRs would move this to <strong>Good</strong>; resolving the SQL contradiction and OAuth ambiguity would make it <strong>Excellent</strong>.</p>
+    </div>
+
+    <div class="dimension-summary">
+      <div class="dim-card"><div class="dim-name">Decision-readiness</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+      <div class="dim-card"><div class="dim-name">Substance over theater</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+      <div class="dim-card"><div class="dim-name">Strategic coherence</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+      <div class="dim-card"><div class="dim-name">Done-ness clarity</div><div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div></div>
+      <div class="dim-card"><div class="dim-name">Scope honesty</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+      <div class="dim-card"><div class="dim-name">Downstream usability</div><div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div></div>
+      <div class="dim-card"><div class="dim-name">Shape fit</div><div class="dim-verdict" style="color: var(--verdict-strong)">strong</div></div>
+    </div>
+
+    <!-- ===== DIMENSIONS ===== -->
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Decision-readiness</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Trade-offs are named with what was ceded: tokens in memory vs disk (§5.2 FR-4), stdio vs HTTP (§9.1), read-only seeing data vs not (§7.1). Open Questions (Q-1 through Q-6) are genuinely open — none has a planted answer. Admin mode limitations in v1 are explicitly stated (§9.3). The four-layer security model is decision-forward.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">[NOTE FOR PM] callouts absent at real tensions</h3>
+              <span class="finding-location">§5.4</span>
+            </header>
+            <div class="finding-note">Guard budgets are delegated to the implementer without a tagged callout.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add <code>[NOTE FOR PM — validate guard budgets against real usage]</code> at §5.4 header.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Open Q-3 conflates two concerns</h3>
+              <span class="finding-location">§11 Q-3</span>
+            </header>
+            <div class="finding-note">"Session >24h ?" bundles UX (session length) with security (token lifetime).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Split into Q-3a (max session duration) and Q-3b (token persistence scope).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">FR-4 "durée à définir" is a dangling parameter</h3>
+              <span class="finding-location">§5.2 FR-4</span>
+            </header>
+            <div class="finding-note"><code>refresh_session</code> consequences say "durée à définir" without linking to Q-6.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Replace with <code>cf. Q-6</code> cross-reference.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Substance over theater</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Three personas is the right count for a developer tool. The "Agent IA" persona (§4.3) is unusual but earned. Innovation claim (progressive introspection + three-mode deny-by-default) is specific and differentiated. NFRs have product-specific thresholds rather than boilerplate.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No explicit "Differentiation" subsection</h3>
+              <span class="finding-location">§1–2</span>
+            </header>
+            <div class="finding-note">The competitive gap is argued inline but a skimmer has to extract it.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a 2-paragraph "Positioning" subsection to §2.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">"Boom du self-hosted" claim unsourced</h3>
+              <span class="finding-location">§2</span>
+            </header>
+            <div class="finding-fix"><strong>Fix:</strong> Add footnote or soften to "observed trend."</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Strategic coherence</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Clear thesis: self-hosted-first MCP server with progressive introspection. Feature prioritization follows: read-only before builder before admin, resources before tools, stdio first. Success Metrics validate the thesis (SM-1 tests distribution, SM-3 tests security model, SM-4 tests introspection). Counter-metrics explicitly named — rare and good practice.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">SM-5 sits among operational SMs</h3>
+              <span class="finding-location">§8 SM-5</span>
+            </header>
+            <div class="finding-note">GitHub stars (self-described as traction, not acceptance criteria) sits in the primary SM table.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Move SM-5 to a "Post-launch signals" subsection outside the primary SM table.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Done-ness clarity</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>The "Conséquences (testables)" block on every FR is best practice. But the weakest entries undermine the pattern's reliability: FR-3's "Format directement utilisable par l'agent" is not testable; FR-10's "Guide l'agent dans une proposition complète" is subjective; FR-1's "Les champs diffèrent selon le mode" lacks a field-level contract.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">FR-3 testable consequence not testable</h3>
+              <span class="finding-location">§5.1 FR-3</span>
+            </header>
+            <div class="finding-note">"Format directement utilisable par l'agent" is undefined.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify exact shape: "Returns a JSON array of tool names matching the MCP ListTools response format for the current mode."</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">FR-10 testable consequence subjective</h3>
+              <span class="finding-location">§5.3 FR-10</span>
+            </header>
+            <div class="finding-note">"Guide l'agent dans une proposition complète" has no verifiable threshold.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Replace with concrete conditions: output must contain three sections (contexte >50 chars, changement, impact estimé >20 chars).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">FR-1 field-level contract unspecified</h3>
+              <span class="finding-location">§5.1 FR-1</span>
+            </header>
+            <div class="finding-note">"Les champs diffèrent selon le mode" without specifying which fields per mode.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a table mapping mode → field set, or extend the mode matrix in §7.1 with field-level detail.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">FR-6 "types de champs validés" — against what?</h3>
+              <span class="finding-location">§5.2 FR-6</span>
+            </header>
+            <div class="finding-fix"><strong>Fix:</strong> Specify the validation source (e.g., "against column types returned by trailbase://table/{name}").</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">NFR-3 error types not mapped to FRs</h3>
+              <span class="finding-location">§6 NFR-3</span>
+            </header>
+            <div class="finding-note">Error types listed but no FR maps its error cases to these types (except FR-4).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add an error matrix or appendix mapping each FR's error conditions to MCP error types.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Scope honesty</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Non-goals stated as durable principles (§9.2). "Hors Scope v1" table exemplary — each item names deferred version and reason. §9.3 ("Mode Admin en v1") unusually honest about what admin cannot do. Assumptions Index (A-1–A-7) complete and every entry appears inline.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Guard budgets delegated without resolution</h3>
+              <span class="finding-location">§5.4</span>
+            </header>
+            <div class="finding-note">"À ajuster par l'implémenteur" delegates a PM-class decision.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Either (a) move to Open Questions or (b) add explicit [NOTE FOR PM] and A-3 reference.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Untagged assumption on read-only data access</h3>
+              <span class="finding-location">§7.1</span>
+            </header>
+            <div class="finding-note">The claim that read-only needs data access for CU-2/CU-5 is an untagged design assumption.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Tag as <code>[ASSUMPTION: read-only requires data access to fulfill CU-2 and CU-5 — validated by developer interviews]</code>.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>Downstream usability</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>FR/UJ/SM/O/NFR/Q/A IDs are contiguous, unique, and cross-references resolve. Each section reads standalone. Two gaps: (1) no Glossary — domain nouns used consistently but nowhere defined; (2) CU protagonists alternate between "L'Agent" and "Le développeur" inconsistently.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Missing Glossary</h3>
+              <span class="finding-location">cross-cutting</span>
+            </header>
+            <div class="finding-note">No single source of truth for domain nouns (mode, guard, policy, audit, resource, tool, prompt, RLS, rédaction, budget, session, token).</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a Glossary section with 1–2 sentence definitions for each term.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">CU protagonists inconsistent</h3>
+              <span class="finding-location">§4.4 CU-1–5</span>
+            </header>
+            <div class="finding-note">"L'agent" and "Le développeur" alternate without consistency.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Standardize: always start with the human protagonist ("Le développeur"), then describe what the agent does on their behalf.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">"Conséquences (testables)" naming misleading for prompts</h3>
+              <span class="finding-location">§5.3 FR-9, FR-10</span>
+            </header>
+            <div class="finding-note">Consequences describe design intent, not system behavior.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Rename to "Comportement attendu" or separate prompt-level from system-level consequences.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>Shape fit</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Shape matches product: developer-tool capability spec. Three personas (dev, team, agent) appropriate. Security gets four subsections (§7.1–§7.5) proportional to its importance. NFRs are platform-appropriate. The decisions.md annex is well-scoped.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No existing-code references to TrailBase API</h3>
+              <span class="finding-location">§10 / decisions.md</span>
+            </header>
+            <div class="finding-note">Brownfield project building on TrailBase REST API, but never cites TrailBase endpoints.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add one reference paragraph listing TrailBase API endpoints consumed (e.g., /api/tables, /api/records/{table}, /api/auth/login).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===== ADVERSARIAL REVIEW ===== -->
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Adversarial review</h2>
+          <span class="reviewer-source">review-adversarial-general.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>The adversarial review identified 15 findings (2 critical, 4 high, 7 medium, 2 low). The two critical findings expose internal contradictions that must be resolved before implementation starts. The high findings question the credibility of the security model and technical choices.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Contradiction: "No raw SQL" vs propose_migration accepts SQL</h3>
+              <span class="finding-location">§9.2 / §5.2 FR-7</span>
+            </header>
+            <div class="finding-note">The PRD claims "no raw SQL" in §9.2, but FR-7 defines <code>propose_migration(description, sql_or_ddl)</code> which accepts SQL/DDL from the agent. The agent can submit DROP, ALTER, DELETE via this parameter. The only difference from a SQL terminal is deferred execution.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Resolve the contradiction: either remove "no raw SQL" from §9.2, or replace <code>sql_or_ddl</code> with a typed migration DSL.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">OAuth: FR-4 promises it, Q-5 questions it</h3>
+              <span class="finding-location">§5.2 FR-4 / §11 Q-5</span>
+            </header>
+            <div class="finding-note">FR-4 says <code>login</code> supports "email/password ou OAuth" — a specification commitment. Yet Q-5 asks "Support OAuth en v1 ou email/password seulement ?" — an open question that shouldn't exist if OAuth is in scope.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Either remove OAuth from FR-4 (email/password only for v1) and keep Q-5, or commit to OAuth in v1 and remove Q-5.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Mode "admin" in v1 cannot administer anything</h3>
+              <span class="finding-location">§9.3</span>
+            </header>
+            <div class="finding-note">Admin in v1 is essentially "auditor" or "read-plus" — can see everything but cannot apply migrations, delete data, modify config, or manage users. The name creates a misleading expectation.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Either rename the mode (e.g., "supervisor" or "auditor") or add a warning in §9.3 that admin in v1 is an authorization model, not full admin.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">RLS identity ambiguity</h3>
+              <span class="finding-location">§5.2 FR-5 / §7.1</span>
+            </header>
+            <div class="finding-note">RLS applies to an identified user. The MCP server connects with a single set of credentials (likely a service account). If using a service account, RLS is bypassed — the agent sees everything the service account sees. If acting on behalf of an end user, MCP has no native user-context mechanism.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify which identity RLS is evaluated against. If service account, remove the RLS claim. If end-user, define the delegation mechanism.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Volume budgets bypassed via process restart</h3>
+              <span class="finding-location">§5.4</span>
+            </header>
+            <div class="finding-note">Budgets (100 create/session, 50 calls/session) reset on "reconnexion." For stdio transport, session = process lifetime. An agent can crash/restart the process to reset all budgets.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify server-side rate limiting with persistence or time-window counters that survive process restart.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Dependency risk on rmcp crate</h3>
+              <span class="finding-location">§10.1</span>
+            </header>
+            <div class="finding-note"><code>rmcp</code> is a community-maintained crate, not the official MCP SDK (<code>mcp-sdk-rust</code>). No maturity analysis provided.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add risk assessment of rmcp vs mcp-sdk-rust in decisions.md, or add to risk register (R-6).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===== EDGE CASE HUNTER ===== -->
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Edge case hunter</h2>
+          <span class="reviewer-source">review-edge-case-hunter.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>The edge case hunter identified 62 unhandled paths across 16 categories. The most impactful gaps are: unspecified confirmation mechanism (core security feature has no MCP-compatible implementation), budget exceeded behavior with no error type in the NFR-3 list, proposals lost on session end, token expiry mid-session with no auto-refresh, and budget counter race conditions. These are typical for a v1 draft — most are implementation-level details that belong in stories rather than the PRD itself, but the confirmation mechanism gap and budget error types are PRD-level issues.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Confirmation mechanism unspecified</h3>
+              <span class="finding-location">§7.3, FR-8</span>
+            </header>
+            <div class="finding-note">Core security feature ("confirmation explicite for destructive actions") has no MCP-compatible implementation path. MCP v1 via rmcp is request-response; there is no native confirmation/approval flow.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Design the confirmation flow: two-step tool (request_confirmation → confirm_action), or out-of-band mechanism. Specify confirmation timeout and rejection error type.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Budget exceeded: no error type</h3>
+              <span class="finding-location">§5.4, NFR-3</span>
+            </header>
+            <div class="finding-note">When a guard budget is exceeded, "Guard déclenché" is the only description. NFR-3's error list (Network/Auth/Forbidden/NotFound/Validation/Internal) has no BudgetExceeded or RateLimit type.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add BudgetExceeded or RateLimit to NFR-3 error types, or clarify that existing types cover this case.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Proposals lost on session end</h3>
+              <span class="finding-location">FR-7</span>
+            </header>
+            <div class="finding-note">Pending migration proposals are in-memory and vanish on logout, crash, or timeout with no warning.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify proposal persistence (ephemeral is acceptable for v1 but should be stated) and add a warning mechanism.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Token expiry mid-session: no auto-refresh</h3>
+              <span class="finding-location">FR-4</span>
+            </header>
+            <div class="finding-note">Token can expire during a long-running operation. refresh_session exists but is agent-driven — no auto-refresh specified.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify auto-refresh behavior or document that agent must call refresh_session before expiry.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Budget counter race condition</h3>
+              <span class="finding-location">§5.4</span>
+            </header>
+            <div class="finding-note">Two concurrent requests can both pass budget check before counter updates, overrunning limits by N-1.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify atomic counter semantics (atomic increment-and-check, or check-and-set with rollback).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <!-- ===== MECHANICAL NOTES ===== -->
+
+    <div class="mechanical">
+      <h3>Mechanical notes</h3>
+      <ul>
+        <li><strong>Glossary drift:</strong> No dedicated Glossary. Terms used consistently within body but without canonical source. "Guard" vs "External Policy Hook" distinction not captured in a single definition.</li>
+        <li><strong>ID continuity:</strong> All IDs contiguous (FR-1–10, SM-1–5, O-1–5, NFR-1–5, Q-1–6, A-1–7, R-1–5, CU-1–5). No gaps, no duplicates. All cross-references resolve.</li>
+        <li><strong>Assumptions Index roundtrip:</strong> A-1 through A-7 all appear inline and are indexed. No orphaned assumptions.</li>
+        <li><strong>CU protagonist naming:</strong> CU-1–5 use mixed protagonists — sometimes "L'agent", sometimes "Le développeur". Not incorrect but inconsistent.</li>
+        <li><strong>Required sections:</strong> All expected sections present for a v1 PRD of this type.</li>
+      </ul>
+    </div>
+
+    <footer class="report-footer">
+      <div class="meta">
+        <span>Rubric: assets/prd-validation-checklist.md</span>
+        <span>Generated: 2026-06-21</span>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>

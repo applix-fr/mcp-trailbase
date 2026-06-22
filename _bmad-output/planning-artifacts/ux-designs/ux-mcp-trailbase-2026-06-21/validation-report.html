@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>UX Design Validation: mcp-trailbase</title>
+<style>
+  :root {
+    --bg: #fafaf9;
+    --surface: #ffffff;
+    --border: #e7e5e4;
+    --text: #1c1917;
+    --muted: #78716c;
+    --verdict-strong: #16a34a;
+    --verdict-adequate: #65a30d;
+    --verdict-thin: #d97706;
+    --verdict-broken: #dc2626;
+    --sev-low: #64748b;
+    --sev-medium: #ca8a04;
+    --sev-high: #ea580c;
+    --sev-critical: #dc2626;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, system-ui, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.6;
+    font-size: 15px;
+  }
+  .container { max-width: 960px; margin: 0 auto; padding: 32px 24px 64px; }
+  header.report-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 24px;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 24px;
+  }
+  .title h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.01em; }
+  .title .subtitle { color: var(--muted); font-size: 13px; margin-top: 4px; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .synthesis {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--muted);
+    border-radius: 8px;
+    padding: 18px 22px;
+    margin-bottom: 24px;
+    font-size: 15.5px;
+  }
+  .synthesis p { margin: 0 0 10px; }
+  .synthesis p:last-child { margin-bottom: 0; }
+  .dimension-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 10px;
+    margin-bottom: 24px;
+  }
+  .dim-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }
+  .dim-card .dim-name { font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  .dim-card .dim-verdict { font-size: 14px; font-weight: 600; }
+  section.dimension, section.reviewer-section { margin-bottom: 14px; }
+  section.dimension details, section.reviewer-section details {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+  }
+  section summary {
+    padding: 14px 20px;
+    cursor: pointer;
+    user-select: none;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  section summary::-webkit-details-marker { display: none; }
+  section summary::before {
+    content: "\25B8";
+    display: inline-block;
+    color: var(--muted);
+    transition: transform 0.15s ease;
+  }
+  section details[open] summary::before { transform: rotate(90deg); }
+  section summary h2 {
+    display: inline;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    flex: 1;
+  }
+  .verdict-pill {
+    font-size: 11px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: white;
+  }
+  .verdict-strong { background: var(--verdict-strong); }
+  .verdict-adequate { background: var(--verdict-adequate); }
+  .verdict-thin { background: var(--verdict-thin); }
+  .verdict-broken { background: var(--verdict-broken); }
+  .dim-body { padding: 4px 20px 18px; }
+  .dim-judgment { color: var(--text); font-size: 14.5px; }
+  .dim-judgment p { margin: 0 0 10px; }
+  .findings-list { padding: 0 20px 4px; }
+  article.finding {
+    padding: 14px 0;
+    border-top: 1px solid var(--border);
+  }
+  article.finding:first-child { border-top: none; }
+  article.finding header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 6px;
+  }
+  .badge {
+    font-size: 10.5px;
+    padding: 3px 8px;
+    border-radius: 4px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+  }
+  .badge-sev-low { background: rgba(100, 116, 139, 0.12); color: var(--sev-low); }
+  .badge-sev-medium { background: rgba(202, 138, 4, 0.14); color: var(--sev-medium); }
+  .badge-sev-high { background: rgba(234, 88, 12, 0.14); color: var(--sev-high); }
+  .badge-sev-critical { background: rgba(220, 38, 38, 0.14); color: var(--sev-critical); }
+  .finding-title { margin: 0; font-size: 15px; font-weight: 500; flex: 1; min-width: 200px; }
+  .finding-location { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12.5px; color: var(--muted); }
+  .finding-note, .finding-fix { margin-top: 6px; font-size: 14px; }
+  .finding-fix strong { color: var(--muted); font-weight: 500; }
+  .reviewer-source { font-size: 12px; color: var(--muted); font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .mechanical {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 16px 20px;
+    margin-top: 24px;
+    font-size: 14px;
+  }
+  .mechanical h3 { margin: 0 0 10px; font-size: 14px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .mechanical ul { margin: 0; padding-left: 20px; }
+  .mechanical li { margin-bottom: 4px; color: var(--text); }
+  footer.report-footer {
+    margin-top: 40px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 12px;
+    color: var(--muted);
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  }
+  footer .meta { display: flex; gap: 24px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+  <div class="container">
+
+    <header class="report-header">
+      <div class="title">
+        <h1>mcp-trailbase — UX Design Validation Report</h1>
+        <div class="subtitle">_bmad-output/planning-artifacts/ux-designs/ux-mcp-trailbase-2026-06-21/</div>
+      </div>
+    </header>
+
+    <div class="synthesis">
+      <p>EXPERIENCE.md is structurally strong — thorough state coverage, well-crafted flows, consistent voice. However, the spine pair fails at the token boundary: DESIGN.md is an empty skeleton with zero resolved values, making the visual contract unconsumable by downstream architecture or story-dev. Three additional reviewers (adversarial/security, edge case, accessibility) surface 7 critical, 18 high, 24 medium, and 17 low findings. The most urgent clusters are: (1) DESIGN.md tokens must be populated and the ANSI vs plaintext contradiction resolved, (2) confirmation provenance is entirely client-trusted with no server-side attestation, (3) SQL risk classification uses naive keyword heuristics that can be bypassed, (4) plaintext credentials in config TOML, (5) race conditions on budget counters and missing budget refund on write failure, and (6) hardcoded 60s timeout not configurable. The foundation is solid but these gaps must be addressed before the spine pair is safe to hand off.</p>
+    </div>
+
+    <div class="dimension-summary">
+      <div class="dim-card">
+        <div class="dim-name">1. Flow coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">2. Token completeness</div>
+        <div class="dim-verdict" style="color: var(--verdict-broken)">broken</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">3. Component coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">4. State coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">5. Visual reference coverage</div>
+        <div class="dim-verdict" style="color: var(--verdict-thin)">thin</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">6. Bloat &amp; overspecification</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">7. Inheritance discipline</div>
+        <div class="dim-verdict" style="color: var(--verdict-adequate)">adequate</div>
+      </div>
+      <div class="dim-card">
+        <div class="dim-name">8. Shape fit</div>
+        <div class="dim-verdict" style="color: var(--verdict-strong)">strong</div>
+      </div>
+    </div>
+
+    <!-- === RUBRIC DIMENSIONS === -->
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>1. Flow coverage</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>All 8 Key Flows have named protagonists, numbered steps, climax beats, resolution, and 1-3 edge-case subsections. No flow is missing required structural elements.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Flow structural deviation</h3>
+              <span class="finding-location">EXPERIENCE.md:328-577</span>
+            </header>
+            <div class="finding-note">Flows use `**Edge case — ...**` subsections instead of a singular `Failure:` paragraph. Information is present but pattern differs from convention.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a `**Failure:**` line per flow after climax, or note in section header that edge cases serve as failure paths.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>2. Token completeness</h2>
+          <span class="verdict-pill verdict-broken">broken</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>DESIGN.md frontmatter declares all token namespaces as empty. 14 token references in EXPERIENCE.md have zero resolved values. This is the critical blocker of the review — downstream consumers cannot source-extract any visual contract.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Zero of 14 design tokens resolve</h3>
+              <span class="finding-location">DESIGN.md:8-12, EXPERIENCE.md:612-627</span>
+            </header>
+            <div class="finding-note">All 14 `{design.*}` references in EXPERIENCE.md point to empty token namespaces. Downstream cannot derive hex values, font stacks, spacing units, or component rendering specs.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Populate all tokens with concrete terminal-safe values.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Missing contrast targets</h3>
+              <span class="finding-location">DESIGN.md:8</span>
+            </header>
+            <div class="finding-note">No light/dark hex pairs documented. Contrast ratios for load-bearing combinations (error on bg, success on bg) cannot be verified.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add light/dark hex pairs to every color token and state minimum contrast ratios.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Unused `rounded` token namespace</h3>
+              <span class="finding-location">DESIGN.md:10</span>
+            </header>
+            <div class="finding-note">`rounded` declared in frontmatter but never referenced in EXPERIENCE.md. Suggests templated rather than tailored frontmatter.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Remove `rounded` or add EXPERIENCE.md references where border-radius semantics apply.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>3. Component coverage</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>6 tool components detailed with signatures, behavior, and 5-8 state substates. Three tools missing from Component Patterns.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Missing Component Patterns for 3 tools</h3>
+              <span class="finding-location">EXPERIENCE.md:63-64</span>
+            </header>
+            <div class="finding-note">`list_records`, `logout`, and `refresh_session` appear in the IA hierarchy but have no Component Patterns rows. Downstream consumers need behavioral specs.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add Component Patterns for list_records (pagination semantics), logout (idempotent, token invalidation), and refresh_session (transparent retry, failure mode).</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Terminology collision: "component"</h3>
+              <span class="finding-location">EXPERIENCE.md:100 vs 624-627</span>
+            </header>
+            <div class="finding-note">Component Patterns treats "component" as MCP tool behavior; Design Token References treats "component" as visual rendering template. Same word, two meanings.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Rename Design Token References to "Display Patterns" or "Output Templates" to disambiguate.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>4. State coverage</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>All 8 IA surfaces have global states. All 6 tool components have 5-8 explicit states. Error taxonomy enumerates 8 MCP error types with message patterns. Strongest section.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No offline state for resource URIs</h3>
+              <span class="finding-location">EXPERIENCE.md:54-71</span>
+            </header>
+            <div class="finding-note">Resource URI tree has no documented failure behavior when TrailBase is unreachable. Network error exists at tool level but per-node is unspecified.</div>
+            <div class="finding-fix"><strong>Fix:</strong> State that all resource URIs can return Network errors when TrailBase is unreachable.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">No RateLimited error type</h3>
+              <span class="finding-location">EXPERIENCE.md:241</span>
+            </header>
+            <div class="finding-note">TrailBase may enforce its own rate limits. No RateLimited error type in the taxonomy.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add RateLimited row to error taxonomy or document mapping to Internal in v1.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details open>
+        <summary>
+          <h2>5. Visual reference coverage</h2>
+          <span class="verdict-pill verdict-thin">thin</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>No mockups, wireframes, or visual files exist. Defensible for a headless product, but gap remains.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Missing "Spine wins on conflict" statement</h3>
+              <span class="finding-location">EXPERIENCE.md header / Foundation</span>
+            </header>
+            <div class="finding-note">Both example spines include a declaration of authority. Without it, a downstream consumer facing a conflict between EXPERIENCE.md and DESIGN.md does not know which wins.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add "Spine wins on conflict." to EXPERIENCE.md header or Foundation section.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">No visual reference files (partially defensible)</h3>
+              <span class="finding-location">Foundation</span>
+            </header>
+            <div class="finding-note">At minimum a CLI help-output mockup or config-file example would benefit the Foundation section.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Generate at least one terminal mockup (e.g. CLI help output, config example).</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>6. Bloat &amp; overspecification</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>627 lines — 5x the example spines. Bulk is justified by product complexity but structural redundancy present.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Interaction Primitives duplicate Key Flows</h3>
+              <span class="finding-location">EXPERIENCE.md:259-307</span>
+            </header>
+            <div class="finding-note">Pseudo-MCP call sequences restate patterns already in Key Flows 3-4 and 7. Adds readability but duplicates content.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Replace with compact sequence diagrams or cross-reference to Key Flows.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Error taxonomy duplicates component state tables</h3>
+              <span class="finding-location">EXPERIENCE.md:241-250</span>
+            </header>
+            <div class="finding-note">Useful as reference but adds cross-referencing burden when a component's state changes.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Auto-generate from component states, or add warning that component-level tables are authoritative.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-low">low</span>
+              <h3 class="finding-title">Distribution details better suited to PRD</h3>
+              <span class="finding-location">EXPERIENCE.md:29-34</span>
+            </header>
+            <div class="finding-note">`chmod +x`, Docker multi-arch, config TOML path are platform/ops decisions, not UX specifications.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Move to "Developer Setup" appendix or reference PRD.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>7. Inheritance discipline</h2>
+          <span class="verdict-pill verdict-adequate">adequate</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Component names consistent across IA, Component Patterns, State Patterns, and Key Flows. Token reference syntax consistent.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Token naming inconsistency + prose contradiction</h3>
+              <span class="finding-location">EXPERIENCE.md:627, 182, 316</span>
+            </header>
+            <div class="finding-note">`{design.components.tool_result}` uses underscores (others use dot-notation). Inline `{design.colors.warning}` at line 182 implies server emits ANSI, contradicting Accessibility Floor assumption that server never emits color.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Normalize token naming format. Resolve ANSI contradiction: either server emits structured color output or plain JSON/text.</div>
+          </article>
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Color reference embeds visual into behavioral spec</h3>
+              <span class="finding-location">EXPERIENCE.md:182</span>
+            </header>
+            <div class="finding-note">`text in {design.colors.warning}` embeds a visual design decision inside a behavioral Component Pattern. Unclear whether this is a server ANSI requirement or a client rendering suggestion.</div>
+            <div class="finding-fix"><strong>Fix:</strong> State whether the server emits ANSI codes (contradicts Accessibility Floor) or remove the color reference and use text-only emphasis.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <section class="dimension">
+      <details>
+        <summary>
+          <h2>8. Shape fit</h2>
+          <span class="verdict-pill verdict-strong">strong</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>All required EXPERIENCE.md defaults present. Dropped sections (Responsive & Platform) defensible for headless binary.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">ANSI contradiction unresolved</h3>
+              <span class="finding-location">EXPERIENCE.md:316 vs 182, 614-619</span>
+            </header>
+            <div class="finding-note">Accessibility Floor assumption says "server never emits ANSI codes". Design Token References define colors that could be ANSI codes. Inline reference at line 182 implies server may use color.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add a design decision: server either emits structured/rich output with ANSI color, or emits plain JSON/text with the client styling. Both valid, must be consistent.</div>
+          </article>
+        </div>
+      </details>
+    </section>
+
+    <!-- === EXTRA REVIEWERS === -->
+
+    <section class="reviewer-section">
+      <details open>
+        <summary>
+          <h2>Adversarial / Security review</h2>
+          <span class="reviewer-source">review-adversarial-security.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Strong security instincts undermined by three critical design gaps and several high-severity blind spots. The server delegates confirmation provenance entirely to the client, SQL risk classification uses bypassable keyword heuristics, and plaintext credentials appear in config TOML.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Confirmation provenance is entirely client-trusted</h3>
+              <span class="finding-location">§Component Patterns, L216-219</span>
+            </header>
+            <div class="finding-note">Server has no mechanism to distinguish agent-initiated from developer-initiated confirm calls. Any buggy or malicious client can confirm arbitrarily.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add server-side confirmation attestation — require a developer-provided nonce or session secret. At minimum, log which MCP session originated each confirm/reject.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">SQL risk classification uses keyword heuristics</h3>
+              <span class="finding-location">§Component Patterns, propose_migration, L167-172</span>
+            </header>
+            <div class="finding-note">Keyword matching is trivially bypassed. `DROP` in a comment or multi-statement SQL can produce wrong classification. An attacker can craft dangerous SQL that passes as lower risk.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use AST-level SQL parsing. Classify each statement independently and report the highest risk with per-statement breakdown.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Plaintext credentials in config file</h3>
+              <span class="finding-location">§Flow 1, L344-348</span>
+            </header>
+            <div class="finding-note">UX example shows `password = "s3cret"` in config TOML, yet anti-patterns warn against persistent tokens. Plaintext password grants full TrailBase access outside MCP.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use keyring, env var (`MCP_TRAILBASE_PASSWORD`), or one-time setup token. Config TOML should reference a credential source, not the credential itself.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">No server-side confirmation timeout visibility</h3>
+              <span class="finding-location">§Component Patterns, L213</span>
+            </header>
+            <div class="finding-note">Agent must locally estimate remaining time on confirmation prompts. Clock skew or delay can cause drift between developer expectation and server reality.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Include `expires_at` (absolute) and `remaining_ms` in every `confirmation_required` response. Add `get_pending_action(id)` tool.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">No tool to enumerate pending confirmations</h3>
+              <span class="finding-location">§Component Patterns, globally</span>
+            </header>
+            <div class="finding-note">If developer steps away or multiple agents share a session, there is no way to list, inspect, or batch-reject pending actions.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add `list_pending_confirmations()` tool returning all unresolved confirmation IDs, descriptions, and remaining time.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Password appears in MCP client logs/stdout</h3>
+              <span class="finding-location">§Component Patterns, login, L104-118</span>
+            </header>
+            <div class="finding-note">`login(email, password)` sends password as tool argument. MCP clients commonly log tool calls for debugging or audit.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Support passwordless auth (session token from env var). Never send password as MCP tool argument.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">`reject_action` returns NotFound for already-resolved actions</h3>
+              <span class="finding-location">§Component Patterns, L219</span>
+            </header>
+            <div class="finding-note">Developer gets no signal that an action already succeeded. Returns "not found" rather than "already executed".</div>
+            <div class="finding-fix"><strong>Fix:</strong> Return distinct `AlreadyResolved` error (with outcome: confirmed/rejected/timed out) vs `NotFound` (never existed).</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">No secondary defense for misclassified endpoints</h3>
+              <span class="finding-location">§Component Patterns, call_endpoint, L191-194</span>
+            </header>
+            <div class="finding-note">"Safe" endpoints skip confirmation entirely with no secondary defense. Mislabeling bypasses all guarding.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Require explicit safe-list signatures or confirmation for ALL endpoints unless developer explicitly opts in per endpoint.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Budget exhausted trivially reset by restart</h3>
+              <span class="finding-location">§Flow 6, L515-518</span>
+            </header>
+            <div class="finding-note">100/session budget resets on reconnect. Credentials in config means agent can restart indefinitely. Budget acts as mild rate limiter, not security boundary.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add time-dimensioned budget or server-enforced global rate limit. Tie budget to TrailBase token, not MCP process session.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">No persistent mode indicator in tool responses</h3>
+              <span class="finding-location">§Foundation, L43-51; Anti-patterns, L606</span>
+            </header>
+            <div class="finding-note">Developer reading agent output has no persistent indicator of the active mode. Could confirm actions thinking they're in read-only when actually in admin.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Include `"_mode": "<mode>"` in every tool response as mandatory field.</div>
+          </article>
+
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details open>
+        <summary>
+          <h2>Edge case hunter review</h2>
+          <span class="reviewer-source">review-edge-case-hunter.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>21 unhandled edge cases: 4 critical, 7 high, 6 medium, 4 low. Most cluster around race conditions on shared counters, missing mid-operation failure handling, and unbounded resource consumption.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Race condition on budget counters</h3>
+              <span class="finding-location">§create_record / propose_migration</span>
+            </header>
+            <div class="finding-note">Two concurrent calls both pass `budget >= 0` before either decrements, allowing 101 creates on a 100-budget session.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use atomic compare-and-swap (e.g. `AtomicU64::fetch_sub` with clamping to zero).</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">No budget refund on write failure</h3>
+              <span class="finding-location">§create_record / confirm_action</span>
+            </header>
+            <div class="finding-note">Agent confirms, budget is decremented, then TrailBase write fails. Budget is gone, record was not created.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Decrement budget after TrailBase write succeeds, or implement budget refund on failure.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">No server-side guard against autonomous agent confirm_action</h3>
+              <span class="finding-location">§confirm_action / Agent behavior</span>
+            </header>
+            <div class="finding-note">Spec delegates enforcement to MCP client with no defense in depth. A buggy or malicious agent can call confirm_action without developer input.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Require developer-provided nonce or session secret that server verifies on confirm.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-critical">critical</span>
+              <h3 class="finding-title">Multi-statement SQL risk underspecified</h3>
+              <span class="finding-location">§propose_migration</span>
+            </header>
+            <div class="finding-note">Two statements with different risk levels — which wins? Commented-out dangerous SQL can skew classification.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Parse into individual statements, classify each, report highest risk with per-statement breakdown.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Schema cache staleness</h3>
+              <span class="finding-location">§All tool flows</span>
+            </header>
+            <div class="finding-note">Table added/deleted mid-session. Resources and tools operate on potentially stale in-memory catalog.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add TTL or version check for schema cache, or document restart requirement.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">No input size limits</h3>
+              <span class="finding-location">§All tools</span>
+            </header>
+            <div class="finding-note">Agent sends 100 MB SQL or 50 MB JSON blob. Server OOMs during parse/validation.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Enforce max payload sizes (e.g. 1 MB SQL, 256 KB record data) before parsing.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Mid-request TrailBase failure</h3>
+              <span class="finding-location">§All tools calling TrailBase</span>
+            </header>
+            <div class="finding-note">In-flight HTTP request drops mid-response. Server hangs or returns non-specific error.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Set per-request timeout (default 30s). Map connection drops to typed Network error.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Unbounded pending confirmation memory growth</h3>
+              <span class="finding-location">§confirm_action</span>
+            </header>
+            <div class="finding-note">Agent pumps create_record faster than 1/s without confirming. Each creates a pending slot with 60s TTL timer. Memory grows linearly.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Enforce max pending confirmations (e.g. 10) with earliest-expiry eviction.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Refresh token lifetime unspecified</h3>
+              <span class="finding-location">§login / session lifecycle</span>
+            </header>
+            <div class="finding-note">Session token 3600s. Refresh token also expires eventually. Developer gets stale login prompt with no explanation.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Document refresh token lifetime. Return typed Auth error when refresh also expired.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Endpoint budget ambiguity</h3>
+              <span class="finding-location">§call_endpoint</span>
+            </header>
+            <div class="finding-note">"50 calls/session" — shared across all endpoints or per-endpoint? Agent behavior and developer expectations differ.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify: "50 calls/session (shared)" or "50 calls/session per endpoint" and enforce accordingly.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">System clock jump breaks timeout</h3>
+              <span class="finding-location">§confirm_action / Flow 7</span>
+            </header>
+            <div class="finding-note">NTP sync or DST transition shifts clock. 60s timer extends or shortens unpredictably.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use `Instant::now()` (monotonic clock) not `SystemTime::now()` for timeouts.</div>
+          </article>
+
+        </div>
+      </details>
+    </section>
+
+    <section class="reviewer-section">
+      <details>
+        <summary>
+          <h2>Accessibility review</h2>
+          <span class="reviewer-source">review-accessibility.md</span>
+        </summary>
+        <div class="dim-body">
+          <div class="dim-judgment">
+            <p>Strong accessible-by-design foundation. The headless terminal form factor and explicit Accessibility Floor section get fundamentals right. Gaps are in configurability, message consistency, and hardening against color-only semantics.</p>
+          </div>
+        </div>
+        <div class="findings-list">
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Hardcoded 60s confirmation timeout</h3>
+              <span class="finding-location">§Interaction Primitives, §create_record, §confirm_action</span>
+            </header>
+            <div class="finding-note">Users who need extra time (cognitive disabilities, motor impairments, screen reader users) are locked out if 60s isn't enough.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Make timeout configurable via config.toml / CLI arg / env var (default 60s, min 30s, max 300s).</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-high">high</span>
+              <h3 class="finding-title">Color-only risk display contradicts Accessibility Floor</h3>
+              <span class="finding-location">§propose_migration, L182; §Accessibility Floor</span>
+            </header>
+            <div class="finding-note">`{design.colors.warning}` creates ambiguity. If implemented as color-only, it breaks color independence for highest-stakes operation.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Risk always communicated via text prefix (e.g. `RISK: CRITICAL —`) before any color. Color is garnish, not signal.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Confirmation timeout message inconsistent</h3>
+              <span class="finding-location">§create_record vs §Error type taxonomy</span>
+            </header>
+            <div class="finding-note">Taxonomy says include `{description}`, but create_record example shows `(60s)` instead of action description. Screen reader user who missed original prompt won't know what expired.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Use taxonomy pattern consistently — include action description in timeout message.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">No progress indicators for long operations</h3>
+              <span class="finding-location">§State Patterns: Loading states</span>
+            </header>
+            <div class="finding-note">Server returns no intermediate status. Screen reader user hears silence or stale "loading..." text.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Consider `status` resource or optional progress field for long operations.</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Visual component tokens suggest box layouts</h3>
+              <span class="finding-location">§Design Token References</span>
+            </header>
+            <div class="finding-note">`error_block`, `confirmation_banner` etc. suggest ASCII box-drawing that screen readers navigate poorly.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Specify plain structured text (newline-separated, no box-drawing, no tables without text equivalents).</div>
+          </article>
+
+          <article class="finding">
+            <header>
+              <span class="badge badge-sev-medium">medium</span>
+              <h3 class="finding-title">Multiple overlapping confirmations lack guidance</h3>
+              <span class="finding-location">§create_record, L158</span>
+            </header>
+            <div class="finding-note">No UX guidance for agent on how to present multiple pending confirmations. Users with cognitive disabilities may struggle.</div>
+            <div class="finding-fix"><strong>Fix:</strong> Add agent guidance: display pending confirmations as numbered list with action + ID.</div>
+          </article>
+
+        </div>
+      </details>
+    </section>
+
+    <!-- === MECHANICAL NOTES === -->
+
+    <div class="mechanical">
+      <h3>Mechanical notes</h3>
+      <ul>
+        <li>EXPERIENCE.md frontmatter has title, status, created, updated, product. DESIGN.md has same plus tokens with empty namespaces.</li>
+        <li>All 14 DESIGN.md token references in EXPERIENCE.md appear as brace-refs; none resolve because DESIGN.md values are empty.</li>
+        <li>Token `{design.components.tool_result}` uses underscores — all others use dot-notation without underscores.</li>
+        <li>Decision log has single entry noting workspace initiation. No recorded decisions on token values, ANSI color, or mode semantics.</li>
+        <li>EXPERIENCE.md has no `sources:` frontmatter field. No formal trace to PRD or requirements document.</li>
+        <li>"Spine wins on conflict" statement absent from both EXPERIENCE.md and DESIGN.md.</li>
+      </ul>
+    </div>
+
+    <footer class="report-footer">
+      <div class="meta">
+        <span>Rubric: review-rubric.md</span>
+        <span>Extra reviewers: review-adversarial-security.md, review-edge-case-hunter.md, review-accessibility.md</span>
+        <span>Generated: 2026-06-21</span>
+      </div>
+    </footer>
+  </div>
+</body>
+</html>
