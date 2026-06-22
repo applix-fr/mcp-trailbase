@@ -1,0 +1,15 @@
+[package]
+name = "mcp-trailbase-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0.18"
+tokio = { version = "1.52.3", features = ["full"] }
+tracing = "0.1.44"
+reqwest = { version = "0.13.4", features = ["rustls"], default-features = false }
+rmcp = { version = "1.7.0", features = ["schemars", "macros", "server"] }
+schemars = "1.2.1"
