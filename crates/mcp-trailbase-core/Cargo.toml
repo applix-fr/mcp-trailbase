@@ -13,3 +13,5 @@ tracing = "0.1.44"
 reqwest = { version = "0.13.4", features = ["rustls"], default-features = false }
 rmcp = { version = "1.7.0", features = ["schemars", "macros", "server"] }
 schemars = "1.2.1"
+toml = "1.1"
+url = "2.5"

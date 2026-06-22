@@ -7,6 +7,6 @@ license.workspace = true
 [dependencies]
 mcp-trailbase-core = { path = "../mcp-trailbase-core" }
 serde_json = "1.0"
-clap = { version = "4.6.1", features = ["derive"] }
+clap = { version = "4.6.1", features = ["derive", "env"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 tokio = { version = "1.52.3", features = ["full"] }

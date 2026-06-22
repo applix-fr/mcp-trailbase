@@ -1,8 +1,10 @@
+pub mod config;
 pub mod domain;
 pub mod error;
 
 // Réexports publics — les crates downstream (cli) peuvent importer
 // les symboles essentiels depuis `mcp_trailbase_core::` directement.
+pub use config::{Config, ConfigError};
 pub use domain::{
     AccessMode, Capabilities, Intention, ParseAccessModeError, ParseIntentionError, RecordData,
     RecordId, RiskLevel, TableInfo,

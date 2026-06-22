@@ -1,0 +1,68 @@
+# ============================================================================
+# mcp-trailbase — Example configuration file
+# ============================================================================
+#
+# Priority rules (highest to lowest):
+#   1. CLI arguments (--mode, --url, --transport)
+#   2. Environment variables (MCP_TRAILBASE_*)
+#   3. This TOML config file (--config <PATH>)
+#   4. Built-in defaults
+#
+# Usage:
+#   cargo run -- --mode read-only --url http://localhost:4000 --config config.toml
+#
+# ⚠️  SECURITY WARNING: Do NOT put passwords or secrets in this file!
+#    Credentials like `password` are REJECTED when loaded from TOML.
+#    Use MCP_TRAILBASE_PASSWORD env var or --password CLI arg instead.
+#
+# ============================================================================
+
+# ─── Required fields (must be provided via CLI, env, or TOML) ───
+
+# Access mode: "read-only", "builder", or "admin"
+mode = "read-only"
+
+# TrailBase instance URL
+# Local dev: http://localhost:4000  or  http://127.0.0.1:4000
+# Production: https://your-instance.trailbase.app
+url = "http://localhost:4000"
+
+# MCP transport protocol ("stdio" for v1)
+transport = "stdio"
+
+# ─── Operational fields (optional — defaults shown in comments) ───
+
+# Schema cache TTL in seconds  (default: 60)
+# schema_cache_ttl_secs = 60
+
+# Maximum record creates per session  (default: 100)
+# budget_creates_per_session = 100
+
+# Maximum endpoint calls per session  (default: 50)
+# budget_endpoint_calls_per_session = 50
+
+# Confirmation timeout in seconds (30-300)  (default: 60)
+# confirmation_timeout_secs = 60
+
+# Maximum pending confirmations  (default: 10)
+# max_pending_confirmations = 10
+
+# Retry attempts on network error  (default: 3)
+# retry_attempts = 3
+
+# Exponential backoff base in ms  (default: 1000)
+# retry_backoff_base_ms = 1000
+
+# HTTP request timeout in seconds  (default: 30)
+# http_timeout_secs = 30
+
+# Maximum record payload size in bytes  (default: 262144 = 256KB)
+# payload_limit_bytes = 262144
+
+# Columns to redact in read-only mode (glob patterns, comma-separated)
+# redact_columns = ["email", "ssn", "phone"]
+
+# ─── Credentials — NOT ALLOWED in TOML ───
+# Password is NEVER read from this file.
+# Provide via MCP_TRAILBASE_PASSWORD env var or --password CLI arg.
+# password = "never-put-it-here"   # ← This causes an error!
