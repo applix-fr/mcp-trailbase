@@ -5,7 +5,7 @@ use thiserror::Error;
 // ---------------------------------------------------------------------------
 
 /// Erreur de la couche backend (communication HTTP avec TrailBase).
-#[derive(Error, Debug)]
+#[derive(Error, Debug, Clone)]
 #[non_exhaustive]
 pub enum BackendError {
     #[error("Authentication failed: {0}")]
@@ -20,9 +20,9 @@ pub enum BackendError {
     #[error("Validation error: {0}")]
     Validation(String),
 
-    /// Erreur réseau avec source chaînée (préserve la cause racine HTTP).
+    /// Erreur réseau (message uniquement — la cause racine est dans le message).
     #[error("Network error: {0}")]
-    Network(#[source] Box<dyn std::error::Error + Send + Sync>),
+    Network(String),
 
     #[error("Internal error: {0}")]
     Internal(String),
@@ -33,7 +33,7 @@ pub enum BackendError {
 // ---------------------------------------------------------------------------
 
 /// Erreur de la couche permissions (policy / guard).
-#[derive(Error, Debug)]
+#[derive(Error, Debug, Clone)]
 #[non_exhaustive]
 pub enum PolicyError {
     #[error("Access denied: {0}")]
@@ -61,7 +61,7 @@ pub enum PolicyError {
 
 /// Erreur de la couche MCP (exposition au protocole).
 /// Les variants correspondent aux 9 types d'erreur standardisés MCP.
-#[derive(Error, Debug)]
+#[derive(Error, Debug, Clone)]
 #[non_exhaustive]
 pub enum McpError {
     #[error("Auth error: {0}")]
@@ -106,9 +106,9 @@ impl From<BackendError> for PolicyError {
         match err {
             BackendError::Auth(msg) => PolicyError::AccessDenied(format!("auth: {msg}")),
             BackendError::Forbidden(msg) => PolicyError::AccessDenied(msg),
-            BackendError::Network(_) => PolicyError::Internal("network error during policy check".to_string()),
+            BackendError::Network(msg) => PolicyError::Internal(format!("network error during policy check: {msg}")),
             BackendError::Internal(msg) => PolicyError::Internal(msg),
-            // Les erreurs NotFound/Validation/Unexpected n'ont pas d'équivalent
+            // Les erreurs NotFound/Validation n'ont pas d'équivalent
             // direct en policy → Internal avec contexte.
             BackendError::NotFound(msg) => PolicyError::Internal(format!("not found during policy check: {msg}")),
             BackendError::Validation(msg) => PolicyError::Internal(format!("validation error during policy check: {msg}")),
@@ -125,7 +125,7 @@ impl From<BackendError> for McpError {
             BackendError::Forbidden(msg) => McpError::Forbidden(msg),
             BackendError::NotFound(msg) => McpError::NotFound(msg),
             BackendError::Validation(msg) => McpError::Validation(msg),
-            BackendError::Network(_) => McpError::Network(err.to_string()),
+            BackendError::Network(msg) => McpError::Network(msg),
             BackendError::Internal(msg) => McpError::Internal(msg),
         }
     }
@@ -339,9 +339,18 @@ mod tests {
 
     #[test]
     fn test_from_backend_network_to_mcp() {
-        let backend = BackendError::Network(std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "refused").into());
+        let backend = BackendError::Network("timeout reached".to_string());
         let mcp: McpError = backend.into();
         assert!(matches!(mcp, McpError::Network(_)));
+        assert!(mcp.to_string().contains("timeout reached"));
+    }
+
+    #[test]
+    fn test_from_backend_network_to_policy() {
+        let backend = BackendError::Network("connection refused:443".to_string());
+        let policy: PolicyError = backend.into();
+        assert!(matches!(policy, PolicyError::Internal(_)));
+        assert!(policy.to_string().contains("connection refused:443"));
     }
 
     #[test]
@@ -388,20 +397,26 @@ mod tests {
         assert!(matches!(mcp, McpError::Internal(_)));
     }
 
-    // --- BackendError::source ---
+    // --- Clone ---
 
     #[test]
-    fn test_backend_error_network_source() {
-        let io_err = std::io::Error::new(std::io::ErrorKind::ConnectionRefused, "connection refused");
-        let backend = BackendError::Network(io_err.into());
-        let source = std::error::Error::source(&backend);
-        assert!(source.is_some());
-        assert!(source.unwrap().to_string().contains("connection refused"));
+    fn test_backend_error_clone() {
+        let err = BackendError::Network("timeout".to_string());
+        let cloned = err.clone();
+        assert_eq!(err.to_string(), cloned.to_string());
     }
 
     #[test]
-    fn test_backend_error_auth_source_none() {
-        let backend = BackendError::Auth("bad".to_string());
-        assert!(std::error::Error::source(&backend).is_none());
+    fn test_policy_error_clone() {
+        let err = PolicyError::AccessDenied("no".to_string());
+        let cloned = err.clone();
+        assert_eq!(err.to_string(), cloned.to_string());
+    }
+
+    #[test]
+    fn test_mcp_error_clone() {
+        let err = McpError::RateLimited("slow down".to_string());
+        let cloned = err.clone();
+        assert_eq!(err.to_string(), cloned.to_string());
     }
 }

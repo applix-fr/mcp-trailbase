@@ -73,8 +73,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     /// Vérifie que le CLI peut importer et utiliser les types du core.
     #[test]
     fn test_can_import_core_types() {

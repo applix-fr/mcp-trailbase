@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::str::FromStr;
+use std::convert::TryFrom;
 
 // ---------------------------------------------------------------------------
 // AccessMode
@@ -12,8 +13,11 @@ use std::str::FromStr;
 #[serde(rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum AccessMode {
+    #[serde(alias = "ro")]
     ReadOnly,
+    #[serde(alias = "b")]
     Builder,
+    #[serde(alias = "a")]
     Admin,
 }
 
@@ -34,7 +38,11 @@ impl FromStr for AccessMode {
             "admin" | "a" => Ok(AccessMode::Admin),
             _ => Err(ParseAccessModeError {
                 provided: s.to_string(),
-                valid: "read-only, builder, admin".to_string(),
+                valid: Self::all()
+                    .iter()
+                    .map(|m| m.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", "),
             }),
         }
     }
@@ -135,15 +143,24 @@ impl std::error::Error for ParseRiskLevelError {}
 
 /// Description textuelle de l'intention de l'agent, utilisée pour l'audit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String")]
 pub struct Intention(String);
 
 impl Intention {
-    /// Crée une nouvelle intention si la chaîne n'est pas vide.
+    /// Crée une nouvelle intention si la chaîne n'est pas vide
+    /// et ne dépasse pas 1024 caractères.
     pub fn new(s: &str) -> Result<Self, ParseIntentionError> {
         let trimmed = s.trim();
         if trimmed.is_empty() {
             Err(ParseIntentionError {
                 reason: "intention cannot be empty".to_string(),
+            })
+        } else if trimmed.chars().count() > 1024 {
+            Err(ParseIntentionError {
+                reason: format!(
+                    "intention must not exceed 1024 characters (got {})",
+                    trimmed.chars().count()
+                ),
             })
         } else {
             Ok(Intention(trimmed.to_string()))
@@ -182,6 +199,14 @@ impl fmt::Display for ParseIntentionError {
 
 impl std::error::Error for ParseIntentionError {}
 
+impl TryFrom<String> for Intention {
+    type Error = ParseIntentionError;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        Intention::new(&s)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Capabilities
 // ---------------------------------------------------------------------------
@@ -189,6 +214,7 @@ impl std::error::Error for ParseIntentionError {}
 /// Capacités exposées par le serveur MCP pour le mode courant.
 /// Chaque champ liste les opérations disponibles dans sa catégorie.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Capabilities {
     pub read: Vec<String>,
     pub write: Vec<String>,
@@ -245,6 +271,7 @@ impl TableInfo {
 /// Validation: la chaîne interne ne peut pas être vide.
 /// Construire via [`RecordId::new`] ou [`RecordId::from`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String")]
 pub struct RecordId(String);
 
 impl RecordId {
@@ -296,6 +323,14 @@ impl fmt::Display for ParseRecordIdError {
 }
 
 impl std::error::Error for ParseRecordIdError {}
+
+impl TryFrom<String> for RecordId {
+    type Error = ParseRecordIdError;
+
+    fn try_from(s: String) -> Result<Self, Self::Error> {
+        RecordId::new(s)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // RecordData
@@ -381,6 +416,25 @@ mod tests {
         assert!(all.contains(&AccessMode::Admin));
     }
 
+    #[test]
+    fn test_access_mode_serde_with_alias() {
+        // Les alias serde doivent fonctionner (abréviations acceptées en JSON)
+        let deserialized: AccessMode = serde_json::from_str("\"ro\"").unwrap();
+        assert_eq!(deserialized, AccessMode::ReadOnly);
+
+        let deserialized: AccessMode = serde_json::from_str("\"b\"").unwrap();
+        assert_eq!(deserialized, AccessMode::Builder);
+
+        let deserialized: AccessMode = serde_json::from_str("\"a\"").unwrap();
+        assert_eq!(deserialized, AccessMode::Admin);
+    }
+
+    #[test]
+    fn test_access_mode_serde_rejects_invalid() {
+        let result: Result<AccessMode, _> = serde_json::from_str("\"super-admin\"");
+        assert!(result.is_err());
+    }
+
     // --- RiskLevel ---
 
     #[test]
@@ -438,6 +492,34 @@ mod tests {
         assert_eq!(s, "explore");
     }
 
+    #[test]
+    fn test_intention_new_too_long() {
+        let long_string = "x".repeat(1025);
+        let err = Intention::new(&long_string).unwrap_err();
+        assert!(err.to_string().contains("1024"));
+        assert!(err.to_string().contains("1025"));
+    }
+
+    #[test]
+    fn test_intention_new_boundary_1024() {
+        let exact = "界".repeat(1024); // 1024 caractères Unicode
+        let intention = Intention::new(&exact).unwrap();
+        assert_eq!(intention.as_str().chars().count(), 1024);
+    }
+
+    #[test]
+    fn test_intention_serde_rejects_empty() {
+        let result: Result<Intention, _> = serde_json::from_str("\"\"");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("cannot be empty"));
+    }
+
+    #[test]
+    fn test_intention_serde_valid() {
+        let intention: Intention = serde_json::from_str("\"test intention\"").unwrap();
+        assert_eq!(intention.as_str(), "test intention");
+    }
+
     // --- Capabilities ---
 
     #[test]
@@ -492,14 +574,15 @@ mod tests {
     // --- RecordId ---
 
     #[test]
-    fn test_record_id_display() {
-        let id = RecordId("abc-123".to_string());
+    fn test_record_id_new() {
+        let id = RecordId::new("abc-123").unwrap();
         assert_eq!(id.to_string(), "abc-123");
+        assert_eq!(id.into_inner(), "abc-123");
     }
 
     #[test]
     fn test_record_id_as_ref() {
-        let id = RecordId("xyz-789".to_string());
+        let id = RecordId::new("xyz-789").unwrap();
         let s: &str = id.as_ref();
         assert_eq!(s, "xyz-789");
     }
@@ -507,14 +590,33 @@ mod tests {
     #[test]
     fn test_record_id_hash_eq() {
         use std::collections::HashSet;
-        let id1 = RecordId("same-id".to_string());
-        let id2 = RecordId("same-id".to_string());
-        let id3 = RecordId("other-id".to_string());
+        let id1 = RecordId::new("same-id").unwrap();
+        let id2 = RecordId::new("same-id").unwrap();
+        let id3 = RecordId::new("other-id").unwrap();
         let mut set = HashSet::new();
         set.insert(id1.clone());
         assert!(set.contains(&id1));
         assert!(set.contains(&id2));
         assert!(!set.contains(&id3));
+    }
+
+    #[test]
+    fn test_record_id_serde_rejects_empty() {
+        let result: Result<RecordId, _> = serde_json::from_str("\"\"");
+        assert!(result.is_err());
+        assert!(result.unwrap_err().to_string().contains("cannot be empty"));
+    }
+
+    #[test]
+    fn test_record_id_serde_valid() {
+        let id: RecordId = serde_json::from_str("\"valid-id\"").unwrap();
+        assert_eq!(id.as_str(), "valid-id");
+    }
+
+    #[test]
+    fn test_record_id_new_empty() {
+        let err = RecordId::new("").unwrap_err();
+        assert!(err.to_string().contains("cannot be empty"));
     }
 
     // --- RecordData ---
@@ -545,6 +647,14 @@ mod tests {
         assert_eq!("r".parse::<RiskLevel>().unwrap(), RiskLevel::Risky);
         assert_eq!("critical".parse::<RiskLevel>().unwrap(), RiskLevel::Critical);
         assert_eq!("c".parse::<RiskLevel>().unwrap(), RiskLevel::Critical);
+    }
+
+    #[test]
+    fn test_risk_level_serde_risky() {
+        let json = serde_json::to_string(&RiskLevel::Risky).unwrap();
+        assert_eq!(json, "\"risky\"");
+        let deserialized: RiskLevel = serde_json::from_str("\"risky\"").unwrap();
+        assert_eq!(deserialized, RiskLevel::Risky);
     }
 
     #[test]
